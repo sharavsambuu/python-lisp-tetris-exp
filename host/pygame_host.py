@@ -12,16 +12,20 @@ down once, in that table:
 * ``(open-window! w h title)`` — Scheme decides the window size; Python only
   opens what it is asked for.
 * ``(clear-screen! rgb)``, ``(draw-rect! x y w h rgb)``,
-  ``(draw-frame! x y w h rgb)``, ``(draw-text! x y s size rgb)``,
-  ``(text-width s size)``, ``(present!)`` — the painter. Colors travel as
-  ``(r g b)`` lists; a cell is a rectangle; there is no game in here.
+  ``(draw-rects! flat dx dy)``, ``(draw-frame! x y w h rgb)``,
+  ``(draw-text! x y s size rgb)``, ``(text-width s size)``, ``(present!)``,
+  ``(tint! rgb)`` — the painter. Colors travel as ``(r g b)`` lists; a
+  cell is a rectangle; there is no game in here.
 * ``(tick!)`` — the clock: one call per frame, answers the elapsed
   milliseconds (and holds the frame to ~60 fps).
 * ``(poll-events!)`` — the event pump, answered as an *alist per event*:
   ``((type: . quit))`` or ``((type: . key-down) (key: . "left"))``. Data, not
   callbacks: the Scheme side folds over it.
-* ``(held? name)``, ``(quit-requested?)``, ``(autostart?)``,
-  ``(sfx! name)``, ``(quit!)`` — input state, the speaker, the teardown.
+* ``(quit-requested?)``, ``(sfx! name)``, ``(quit!)`` — input state, the
+  speaker, the teardown. ``(boot-config)`` answers the CLI flags as an
+  alist. ``(host-best-placement ...)`` is the native AI kernel — the one
+  place Python computes game, behind the same planner contract the
+  Scheme search implements as its fallback.
 * ``(read-profile)``, ``(write-profile! doc)`` — the game's memory.
   Python owns the file: JSON at the platform config dir, written
   atomically, versioned. The document crosses as an alist — the same
@@ -72,6 +76,9 @@ KEY_NAMES = {
     pygame.K_z: "z",
     pygame.K_x: "x",
     pygame.K_c: "c",
+    pygame.K_a: "a",
+    pygame.K_d: "d",
+    pygame.K_g: "g",
     pygame.K_p: "p",
     pygame.K_r: "r",
     pygame.K_q: "q",
@@ -175,6 +182,41 @@ def _reset_frame_budget() -> None:
     budget = getattr(local, "budget", None) if local is not None else None
     if budget is not None:
         budget.steps = 0
+
+
+def _check_frame_budget_reset(env=None) -> None:
+    """Fail fast if the DSL internals this host resets have moved.
+
+    ``_reset_frame_budget`` degrades silently by design (a missing
+    handle meant session-length semantics, not a crash) — but silent
+    degradation surfaces minutes into a session as a ``LispBudgetError``
+    with nothing pointing at the cause. The env builders run this
+    sentinel at startup instead: poke the counter, reset it, and make
+    sure it actually zeroed, naming the drift if it did not. The budget
+    object is created by the first evaluation on the thread, so a
+    fresh process forces one trivial evaluation first.
+    """
+    local = getattr(shslisp.evaluator, "_local", None)
+    budget = getattr(local, "budget", None) if local is not None else None
+    if budget is None and env is not None:
+        try:
+            shslisp.run("(+ 1 1)", env=env)
+        except Exception:
+            pass
+        budget = getattr(local, "budget", None) if local is not None else None
+    if budget is None:
+        raise RuntimeError(
+            "host: shslisp evaluator internals (_local.budget) not found — "
+            "the pinned DSL drifted and the per-frame step-budget reset "
+            "is unavailable; pin or update shslisp"
+        )
+    budget.steps = 12345
+    _reset_frame_budget()
+    if budget.steps != 0:
+        raise RuntimeError(
+            "host: per-frame step-budget reset did not zero the counter — "
+            "the pinned DSL drifted; pin or update shslisp"
+        )
 
 
 def default_profile_path() -> Path:
@@ -298,6 +340,10 @@ class PygameHost:
         self._frames = 0
         self._quit_seen = False
         self._sounds: dict[str, pygame.mixer.Sound] = {}
+        self._sfx_warned: set[str] = set()
+        self._malformed_warned = False
+        self._font_fallback_warned = False
+        self._last_poll_ms: int | None = None
         # The profile file: the game's memory across restarts. Python
         # owns the bytes (JSON, atomic write); the document's meaning is
         # the Scheme side's. A test passes its own path; a player gets
@@ -330,9 +376,17 @@ class PygameHost:
             self._sound_ready = True
         except pygame.error:
             self._sound_ready = False  # no audio device: the game still runs
+        if self._sound_ready:
+            # Pre-generate the whole vocabulary now: synthesising a beep
+            # mid-frame (up to ~7 ms for the longest) lands exactly where
+            # the frame budget can least afford it. Startup absorbs the
+            # ~53k samples once instead.
+            for _name in BEEP_SPECS:
+                self._beep(_name)
 
     def open_window(self, w: int, h: int, title: str) -> None:
         """The one crossing that creates the display. Scheme asks; Python obeys."""
+        self._held.clear()  # a held key must not leak DAS into the new window
         self.screen = pygame.display.set_mode((int(w), int(h)))
         pygame.display.set_caption(str(title))
         self.clock = pygame.time.Clock()
@@ -357,6 +411,10 @@ class PygameHost:
         reads as "steps one frame may spend" and the hang detector still
         detects hangs (see :func:`_reset_frame_budget`).
         """
+        if self.clock is None:
+            raise RuntimeError(
+                "host: tick! before open-window! — the clock does not exist yet"
+            )
         _reset_frame_budget()
         dt = self.clock.tick(60)
         # A hitch (GC, OS, a slow first frame) must not hand the conductor a
@@ -406,15 +464,29 @@ class PygameHost:
                 self._held.pop(raw.key, None)
             elif raw.type == pygame.WINDOWFOCUSLOST:
                 self._held.clear()  # alt-tab must not pump ghosts
-        # The pump: every held key counts down by this frame's dt, and each
-        # time one lands at zero it fires a repeat and re-arms.
-        dt = self._last_dt
+        # The pump: every held key counts down by the wall time since the
+        # last poll (clamped like tick's dt), not by the last tick's dt —
+        # polling twice in a frame must not charge DAS twice. Each time a
+        # key lands at zero it fires a repeat and re-arms. When both
+        # horizontals are held, the most recently pressed one wins: two
+        # live opposites would pump a jittering both-ways slide.
+        now = pygame.time.get_ticks()
+        if self._last_poll_ms is None:
+            dt = self._last_dt
+        else:
+            dt = float(max(0, min(now - self._last_poll_ms, 66)))
+        self._last_poll_ms = now
+        horizontal = [k for k in self._held if KEY_NAMES.get(k) in ("left", "right")]
+        loser = horizontal[0] if len(horizontal) > 1 else None
         for key, remaining in list(self._held.items()):
             remaining -= dt
             name = KEY_NAMES.get(key)
-            while remaining <= 0 and name:
+            while remaining <= 0 and name and key != loser:
                 events.append([[K_TYPE, T_KEY_REPEAT], [K_KEY, name]])
                 remaining += REPEAT_INTERVAL_MS
+            if key == loser:
+                while remaining <= 0:
+                    remaining += REPEAT_INTERVAL_MS
             self._held[key] = remaining
         if self.play_script and self._frames % 12 == 0:
             # The bot taps a key from the whole vocabulary, cycling — enough
@@ -461,13 +533,13 @@ class PygameHost:
             pairs.append(pair("ai", True))
         if self.director:
             pairs.append(pair("director", True))
-        if self.duel:
+        if self.duel is not None:
             pairs.append(pair("duel", self.duel))
         if self.no_lookahead:
             pairs.append(pair("lookahead", False))
         if self.autostart:
             pairs.append(pair("autostart", True))
-        if self.locale:
+        if self.locale is not None:
             pairs.append(pair("locale", self.locale))
         # One flat proper list, first flag first — an alist assq can walk.
         return make_list(pairs) if pairs else NIL
@@ -508,7 +580,7 @@ class PygameHost:
             return NIL
         try:
             return _doc_to_scheme(doc)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, RecursionError) as exc:
             print(f"profile: unreadable values ({exc}); starting fresh",
                   flush=True)
             return NIL
@@ -526,15 +598,27 @@ class PygameHost:
 
         try:
             payload = _doc_to_python(doc)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, RecursionError) as exc:
             print(f"profile: not saved ({exc})", flush=True)
             return False
         try:
             self.profile_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.profile_path.with_suffix(".tmp")
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, indent=2, sort_keys=True)
-                handle.write("\n")
+            # A per-write temp name: a fixed ".tmp" suffix collides when
+            # two processes save at once and orphans on a crash.
+            import tempfile
+
+            fd, tmp = tempfile.mkstemp(
+                dir=self.profile_path.parent, suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(payload, handle, indent=2, sort_keys=True)
+                    handle.write("\n")
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
             os.replace(tmp, self.profile_path)
             return True
         except OSError as exc:
@@ -580,13 +664,22 @@ class PygameHost:
         try:
             values = [int(v) for v in flat]
         except TypeError:
+            if not self._malformed_warned:
+                self._malformed_warned = True
+                print("host: draw-rects! batch dropped (non-number value)",
+                      file=sys.stderr, flush=True)
             return
         if len(values) % 7 != 0:
+            if not self._malformed_warned:
+                self._malformed_warned = True
+                print("host: draw-rects! batch dropped "
+                      f"(length {len(values)} is not a multiple of 7)",
+                      file=sys.stderr, flush=True)
             return
         for i in range(0, len(values), 7):
             x, y, w, h, r, g, b = values[i:i + 7]
             pygame.draw.rect(surface, (r, g, b),
-                             pygame.Rect(x + dx, y + dy, w, h))
+                             pygame.Rect(x + int(dx), y + int(dy), w, h))
 
     def draw_frame(self, x, y, w, h, rgb) -> None:
         pygame.draw.rect(
@@ -604,6 +697,11 @@ class PygameHost:
             try:
                 font = pygame.font.Font(str(FONT_PATH), size)
             except (pygame.error, FileNotFoundError, OSError):
+                if not self._font_fallback_warned:
+                    self._font_fallback_warned = True
+                    print("host: bundled font unavailable — falling back "
+                          "to the built-in font (Mongolian glyphs may "
+                          "render blank)", file=sys.stderr, flush=True)
                 font = pygame.font.Font(None, size)
             # Missing-glyph insurance: a translation the bundled font
             # cannot draw falls through to the built-in font instead of
@@ -622,7 +720,11 @@ class PygameHost:
         surface = self._text_cache.get(key)
         if surface is None:
             if len(self._text_cache) > 256:
-                self._text_cache.clear()  # the ticker's old numbers age out
+                # Evict the oldest half (insertion order) — clearing all
+                # would throw the hot HUD labels out with the ticker's
+                # aged-out numbers and re-render everything next frame.
+                for old in list(self._text_cache)[:128]:
+                    del self._text_cache[old]
             surface = self._font(size).render(
                 str(s), True, color)
             self._text_cache[key] = surface
@@ -632,6 +734,7 @@ class PygameHost:
         return self._font(size).size(str(s))[0]
 
     def present(self) -> None:
+        self._require_display()
         pygame.display.flip()
 
     def tint(self, rgb) -> None:
@@ -647,13 +750,6 @@ class PygameHost:
     # ------------------------------------------------------------------ #
     #  input state and the speaker                                        #
     # ------------------------------------------------------------------ #
-
-    def held(self, name) -> bool:
-        if not self._display_ready or str(name) not in HELD_KEYS:
-            return False
-        keys = pygame.key.get_pressed()
-        code = {v: k for k, v in KEY_NAMES.items()}.get(str(name))
-        return bool(code is not None and keys[code])
 
     def _beep(self, name: str) -> pygame.mixer.Sound:
         if name in self._sounds:
@@ -679,9 +775,16 @@ class PygameHost:
         return sound
 
     def sfx(self, name) -> None:
-        if not self._sound_ready or str(name) not in BEEP_SPECS:
+        name = str(name)
+        if name not in BEEP_SPECS:
+            if name not in self._sfx_warned:
+                self._sfx_warned.add(name)
+                print(f"host: unknown sfx {name!r} (dropped)",
+                      file=sys.stderr, flush=True)
             return
-        self._beep(str(name)).play()
+        if not self._sound_ready:
+            return
+        self._beep(name).play()
 
     def quit(self) -> None:
         self._quit_seen = True
@@ -710,10 +813,8 @@ class PygameHost:
             ("boot-config", self.boot_config),
             ("read-profile", self.read_profile),
             ("write-profile!", self.write_profile),
-            ("held?", self.held),
             ("sfx!", self.sfx),
             ("quit!", self.quit),
-            ("autostart?", lambda: self.autostart),
             ("host-best-placement", host_best_placement),
         ]
 
@@ -726,7 +827,13 @@ SCHEME_DIR = Path(__file__).resolve().parent.parent / "scheme"
 
 
 def make_game_env(host: PygameHost):
-    """The environment the game runs in: DSL profile + this host's primitives."""
+    """The environment the game runs in: DSL profile + this host's primitives.
+
+    Process-wide side effect: sets ``shslisp.evaluator.STEPS_BUDGET``
+    (a module global shared by every env in the process) — embedders
+    running several envs in one process should snapshot and restore it,
+    as ``tests/test_scheme.py``'s fixture does.
+    """
     # The step budget is a PER-FRAME hang detector: `tick!` resets the root
     # evaluation's counter once per frame (see `_reset_frame_budget`), so
     # the ceiling here bounds one frame — an honest painted frame costs a
@@ -736,15 +843,26 @@ def make_game_env(host: PygameHost):
     # millions of honest steps spread across millions of fresh counts.
     shslisp.evaluator.STEPS_BUDGET = FRAME_STEPS_BUDGET
     env = make_env(search_paths=[SCHEME_DIR])
+    _check_frame_budget_reset(env)
     install_primitives(env, host.primitives(), source="host/pygame_host.py")
     return env
 
 
 def install(env, *, headless: bool = True, **host_kwargs):
-    """Plugin entry point for `shs --plugin host.pygame_host:install`."""
+    """Plugin entry point for `shs --plugin host.pygame_host:install`.
+
+    Like :func:`make_game_env`, this sets the process-wide
+    ``shslisp.evaluator.STEPS_BUDGET`` and eagerly initialises pygame
+    (and the mixer) — a plugin load is a game-process load, not a
+    library import.
+    """
     shslisp.evaluator.STEPS_BUDGET = FRAME_STEPS_BUDGET
+    _check_frame_budget_reset(env)
     loader = getattr(env, "loader", None)
-    if loader is not None and hasattr(loader, "search_paths"):
+    add_paths = getattr(loader, "add_search_paths", None) if loader is not None else None
+    if callable(add_paths):
+        add_paths([SCHEME_DIR])
+    elif loader is not None and hasattr(loader, "search_paths"):
         if SCHEME_DIR not in loader.search_paths:
             loader.search_paths.append(SCHEME_DIR)
     host = PygameHost(headless=headless, **host_kwargs)
@@ -753,7 +871,14 @@ def install(env, *, headless: bool = True, **host_kwargs):
 
 
 def profile_scheme(source: str, env=None, *, top: int = 20) -> dict:
-    """Profile a Scheme expression using `shslisp.evaluator.measure_calls`."""
+    """Profile a Scheme expression using `shslisp.evaluator.measure_calls`.
+
+    Caveat: ``counts`` are cumulative, but ``steps`` only describes the
+    work since the last ``tick!`` — profiling code that calls ``tick!``
+    zeroes the step counter mid-measurement (the per-frame reset). A
+    fresh env (no ``env`` argument) also has no host primitives
+    installed, so frame-shaped code needs a game env passed in.
+    """
     from shslisp import run as _run
     from shslisp.evaluator import measure_calls
 
@@ -780,7 +905,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--frames", type=int, default=None, metavar="N",
                         help="quit after N frames — the headless run's cap")
     parser.add_argument("--mode", default=None, metavar="MODE",
-                        help="start this mode: marathon, sprint, ultra, cheese")
+                        help="start this mode: marathon, sprint, ultra, "
+                             "cheese, survival, zen")
     parser.add_argument("--level", type=int, default=None, metavar="N",
                         help="the starting level")
     parser.add_argument("--seed", type=int, default=None, metavar="N",
@@ -817,8 +943,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         load_lisp(env, SCHEME_DIR / "main.scm")
-    except SystemExit:
-        pass  # the game asked to leave; that is a normal ending
+    except SystemExit as exc:
+        # The game asked to leave: propagate its status ((exit 3) is 3,
+        # (exit #f) is 1, a bare leave is 0) instead of masking it as a
+        # clean 0 for whatever launched us.
+        code = exc.code
+        return code if isinstance(code, int) else (0 if code is None else 1)
     except LispError as exc:
         print(exc.format_traceback(), file=sys.stderr)
         return 1

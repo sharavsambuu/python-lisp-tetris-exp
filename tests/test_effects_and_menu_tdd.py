@@ -1,4 +1,4 @@
-"""Wave 8 TDD tests: directional shake, clear particles, drop/lock flash, and menu highlight."""
+"""TDD tests: directional shake, clear particles, drop/lock flash, and menu highlight."""
 
 from pathlib import Path
 
@@ -34,7 +34,7 @@ def _make_view_env():
         "domain/bag.scm",
         "domain/modes.scm",
         "domain/game.scm",
-        "domain/duel.scm",
+        "versus/duel.scm",
         "domain/plan.scm",
         "content/roster.scm",
         "content/locale.scm",
@@ -43,7 +43,7 @@ def _make_view_env():
         "rules/scoring.scm",
         "policies/gravity.scm",
         "rules/pipeline.scm",
-        "presentation/view.scm",
+        "presentation/fx.scm", "presentation/view.scm",
         "conductor/effects.scm",
     ]:
         load_lisp(env, SCHEME / rel)

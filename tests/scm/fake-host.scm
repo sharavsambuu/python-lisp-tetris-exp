@@ -1,8 +1,14 @@
 ;;; tests/scm/fake-host.scm — the host, as data.
 ;;;
 ;;; The edge modules (presentation/view, the conductor files) speak to
-;;; nineteen host primitives. This file DEFINES ALL NINETEEN in Scheme, shadowing the
-;;; Python ones the pytest harness installed, so the whole arcade loop runs
+;;; the host primitives. This file DEFINES THEM ALL in Scheme, shadowing the
+;;; Python ones the pytest harness installed — with one deliberate
+;;; exception: `host-best-placement` is NOT defined here. The Python AI
+;;; kernel is the production fast path; leaving it absent keeps the
+;;; Scheme coroutine search (the SRFI 190 demo path) the thing these
+;;; suites exercise, while the production-wired smoke tests run the
+;;; real host. The primitive-name contract test pins exactly this
+;;; one-name exception.
 ;;; in pure Scheme: no pygame, no SDL dummy driver, no seam. Every painter
 ;;; call is recorded in `*host-log*`, so UI behavior is asserted against a
 ;;; draw-call log instead of pixels — a layout tweak moves log entries, not
@@ -55,7 +61,7 @@
   (set! *host-log* (cons (cons op args) *host-log*)))
 
 ;; --------------------------------------------------------------------- ;;
-;;  The nineteen primitives                                                ;;
+;;  The primitives (host-best-placement deliberately absent — see head)  ;;
 ;; --------------------------------------------------------------------- ;;
 
 (define (open-window! w h title)
@@ -106,25 +112,28 @@
     (set! *host-held-clock*
           (srfi-1:map
            (lambda (entry)
-             (let* ((name (car entry))
-                    (remaining (- (cdr entry) dt)))
-               (if (<= remaining 0)
-                   (begin
-                     (set! *host-events*
-                           (append *host-events*
-                                   (list (list (list type: 'key-repeat)
-                                               (list key: name)))))
-                     (cons name (+ remaining *host-arr*)))
-                   (cons name remaining))))
+             (let ((name (car entry)))
+               ;; Catch-up repeats fire in a loop, as the real pump's
+               ;; while does — a fat dt owes several repeats, not one.
+               (let loop ((remaining (- (cdr entry) dt)))
+                 (if (<= remaining 0)
+                     (begin
+                       (set! *host-events*
+                             (append *host-events*
+                                     (list (list (list type: 'key-repeat)
+                                                 (list key: name)))))
+                       (loop (+ remaining *host-arr*)))
+                     (cons name remaining)))))
            *host-held-clock*))
     dt))
 
 (define (poll-events!)
-  (if (null? *host-events*)
-      '()
-      (let ((ev (car *host-events*)))
-        (set! *host-events* (cdr *host-events*))
-        (list ev))))
+  ;; The whole queue, the way the real pump drains the SDL queue in one
+  ;; call: one frame can carry a press AND its release, and the arcade
+  ;; folds over the batch (stopping at a screen change).
+  (let ((evs *host-events*))
+    (set! *host-events* '())
+    evs))
 
 (define (quit-requested?) *host-quit?*)
 
@@ -142,14 +151,9 @@
   (set! *host-profile* doc)
   #t)
 
-(define (held? name)
-  (if (assq name *host-held*) #t #f))
-
 (define (sfx! name) (host-log! 'sfx name))
 
 (define (quit!) (set! *host-quit?* #t))
-
-(define (autostart?) *host-autostart*)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  Scripting the host                                                     ;;
@@ -213,11 +217,11 @@
 ;; A quick tap: press, one frame, then the pump's countdown for that key is
 ;; cleared. A physical key's KEYUP lands between frames, so a tap never
 ;; reaches the DAS delay and never repeats. The release must NOT queue a
-;; key-up event: the fake poll answers one event per call, and a queued
-;; key-up would steal the next frame's single event slot from a real press.
-;; (`host-type!` keeps the hold — that is what the DAS tests want; a menu
-;; traversal wants taps, or stale entries fire repeat floods for the rest
-;; of the run and bury later presses.)
+;; key-up event: the game would read a release that never reached the
+;; pump's countdown, and the countdown clear below is the tap's whole
+;; semantics. (`host-type!` keeps the hold — that is what the DAS tests
+;; want; a menu traversal wants taps, or stale entries fire repeat floods
+;; for the rest of the run and bury later presses.)
 (define (host-tap! key)
   (host-type! key)
   (set! *host-held-clock*

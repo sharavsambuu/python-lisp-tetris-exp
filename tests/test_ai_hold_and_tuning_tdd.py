@@ -1,4 +1,4 @@
-"""Wave 6 TDD tests: stronger AI roster tuning, lookahead-k=5, and AI hold."""
+"""TDD tests: stronger AI roster tuning, lookahead-k=5, and AI hold."""
 
 from pathlib import Path
 
@@ -53,7 +53,7 @@ def test_t62_arcade_ai_uses_lookahead_and_evaluates_hold_without_crash():
         "domain/bag.scm",
         "domain/modes.scm",
         "domain/game.scm",
-        "domain/duel.scm",
+        "versus/duel.scm",
         "domain/plan.scm",
         "domain/telemetry.scm",
         "domain/director.scm",
@@ -65,10 +65,12 @@ def test_t62_arcade_ai_uses_lookahead_and_evaluates_hold_without_crash():
         "rules/scoring.scm",
         "policies/gravity.scm",
         "rules/pipeline.scm",
-        "presentation/view.scm",
+        "presentation/fx.scm", "presentation/view.scm",
         "conductor/effects.scm",
         "conductor/screens.scm",
         "conductor/input.scm",
+        "conductor/duel.scm",
+        "conductor/ai.scm",
         "conductor/arcade.scm",
     ]:
         load_lisp(env, SCHEME / rel)

@@ -144,7 +144,7 @@
                                         (challenge-options next)
                                         'campaign next
                                         (level-key (campaign-id *campaign*)
-                                                   (+ 1 *playing-index*))
+                                                   (challenge-id next))
                                         (+ 1 *playing-index*))
                           (show-screen! 'title (title-menu))))
                     (show-screen! 'title (title-menu))))

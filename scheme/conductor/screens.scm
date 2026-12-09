@@ -20,9 +20,11 @@
 ;;; whole of that rule.
 
 (import (scheme base)
-        (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
+        (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each)
+                (list-index srfi-1:list-index))
         (srfi 28)
         (srfi 88)
+        (srfi 152)
         (tetris campaign)
         (tetris locale)
         (tetris modes)
@@ -35,11 +37,9 @@
             ((number? v) (number->string v))
             (else ".")))
 
+    ;; SRFI 152's string-join, over the ->text rendering the menus use.
     (define (join sep xs)
-      (let loop ((xs xs) (acc ""))
-        (cond ((null? xs) acc)
-              ((null? (cdr xs)) (string-append acc (->text (car xs))))
-              (else (loop (cdr xs) (string-append acc (->text (car xs)) sep))))))
+      (string-join (srfi-1:map ->text xs) sep))
     ;; ---------------------------------------------------------------- ;;
     ;;  Menus — a cursor over labelled choices: data, and text             ;;
     ;; ---------------------------------------------------------------- ;;
@@ -163,11 +163,12 @@
     (define (campaign-menu camp)
       (make-menu
        (map (lambda (ch i)
-              (let ((key (level-key (campaign-id camp) i)))
+              (let ((done? (level-done-at? *done* (campaign-id camp) i
+                                          (challenge-id ch))))
                 (list (format #f "~a. ~a~a"
                               i
                               (challenge-title-tr ch)
-                              (if (level-done? *done* key)
+                              (if done?
                                   (tr 'menu-done-mark)
                                   ""))
                       (cons 'challenge ch))))
@@ -304,16 +305,16 @@
            (sfx! "menu-select"))
           ((challenge)
            ;; The ladder position: the menu stored the level object itself,
-           ;; so the same object is the answer — find it with a walk, not
-           ;; list-index (whose eq? can never match two alist values).
+           ;; so identity is the match — list-index with an eq? PREDICATE
+           ;; (its default equality would match an equal-but-distinct
+           ;; alist), falling back to the first rung if never found.
            (let* ((ch (cdr sel))
-                  (idx (let find ((ls (campaign-levels *campaign*)) (i 0))
-                         (cond ((null? ls) 0)
-                               ((eq? (car ls) ch) i)
-                               (else (find (cdr ls) (+ i 1)))))))
+                  (idx (or (srfi-1:list-index (lambda (e) (eq? e ch))
+                                              (campaign-levels *campaign*))
+                           0)))
              (start-match! (challenge-mode ch) (challenge-options ch)
                            'campaign ch
-                           (level-key (campaign-id *campaign*) (+ idx 1))
+                           (level-key (campaign-id *campaign*) (challenge-id ch))
                            (+ idx 1))))
           ((versus) (show-screen! 'versus (versus-menu)) (sfx! "menu-select"))
           ((persona)

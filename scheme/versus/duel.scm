@@ -1,4 +1,8 @@
-;;; domain/duel.scm — (tetris duel)
+;;; versus/duel.scm — (tetris duel)
+;;;
+;;; Lives ABOVE (tetris rules), not in domain/: it imports the pipeline
+;;; (attack rows land through receive-garbage), and folder follows
+;;; import direction — domain/ never imports rules/.
 ;;;
 ;;; Two matches, one fight, as a pure value. A duel holds a left match, a
 ;;; right match, and a winner-or-not — nothing else. The fight happens in

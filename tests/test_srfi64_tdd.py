@@ -1,4 +1,4 @@
-"""Wave 3 TDD tests: (srfi 64) backing for tests/scm/testkit.scm."""
+"""TDD tests: (srfi 64) backing for tests/scm/testkit.scm."""
 
 from pathlib import Path
 

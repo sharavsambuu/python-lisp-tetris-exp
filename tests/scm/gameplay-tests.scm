@@ -25,16 +25,19 @@
 (load "policies/gravity")
 (load "rules/pipeline")
 
-(load "domain/duel")
+(load "versus/duel")
 
 (load "content/campaign")
 (load "content/roster")
 (load "content/locale")
 (load "conductor/profile")
+(load "presentation/fx")
 (load "presentation/view")
 (load "conductor/effects")
 (load "conductor/screens")
 (load "conductor/input")
+(load "conductor/duel")
+(load "conductor/ai")
 (load "conductor/arcade")
 
 (load "testkit")   ; resolved through the pytest search paths
@@ -73,8 +76,13 @@
 (define (phase) (tag-of (game-phase *st*)))
 
 ;; A fresh shell with the window open — the same ritual arcade-main does.
+;; The deal is pinned: these checks play whole matches, and a match dealt
+;; from the wall clock (`new-seed` reads `current-jiffy`) is a different
+;; suite on every run — the seedless-randomness check below clears the
+;; wish itself when it wants the clock back.
 (define (boot-fresh!)
   (host-reset!)
+  (set! *seed* 7)
   (open-window! window-width window-height "test")
   (boot!))
 
@@ -186,6 +194,7 @@
 ;; silent. Level 1 pulls a row every 900ms, so 1.92s of idle time is two
 ;; rows — enough to prove the descent happened, and that it said nothing.
 (boot-into! 'marathon '())
+(set! *ai* #f)                    ; idle means idle: the AI's hand stays off
 (let ((y0 (falling-y (game-active *st*))))
   (host-clock! 16 120)            ; 120 frames = 1.92s: two level-1 ticks
   (host-run-frames! 120)
@@ -696,7 +705,7 @@
 (tk-check "the level starts" (screen) 'play)
 (tk-check "the match is live" (phase) 'playing)
 (tk-check "the first level's recipe" (config-target-lines (game-config *st*)) 5)
-(tk-check "the level key is the ladder's first rung" *playing-key* "ascent:1")
+(tk-check "the level key is the ladder's first rung" *playing-key* "ascent:first-lines")
 
 (set! *ai* #t)
 (reset-ai!)
@@ -705,7 +714,7 @@
 (host-type! "return")
 (tk-check "the win starts the next rung" (screen) 'play)
 (tk-check "the next recipe" (config-target-lines (game-config *st*)) 10)
-(tk-check "the next level key" *playing-key* "ascent:2")
+(tk-check "the next level key" *playing-key* "ascent:ten-lines")
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the way out — top out, then leave                                        ;;
@@ -755,7 +764,8 @@
 ;; --------------------------------------------------------------------- ;;
 
 ;; D toggles the director mid-match, like A toggles the AI.
-(tk-reset!)
+;; No mid-suite reset: failures from every earlier section still count
+;; toward the one report at the end (a reset here used to erase them).
 (boot-into! 'marathon '())
 (tk-assert "the director starts off" (not *director*))
 (host-tap! "d")
@@ -846,8 +856,11 @@
                                            (falling-x p) ly
                                            (falling-rot p))))))
 (let ((before *lock-count*))
-  (host-clock! 100 1)             ; one clamped 66ms frame, a 60ms tick
-  (host-run-frames! 1)
+  ;; The grounded piece locks on lock delay (500ms ≈ eight clamped
+  ;; 66ms frames), not on one frame's gravity tick — run the clock
+  ;; until the delay lapses, bounded well past it.
+  (host-clock! 100 40)
+  (host-run-frames! 40)
   (tk-assert "a gravity lock reaches the effects rail"
              (> *lock-count* before)))
 (close-duel!)
@@ -924,7 +937,7 @@
           1)
 (host-run-frames! 130)             ; the 2 s cooldown burns, then it speaks
 (tk-assert "a blowout boosts the AI's budget" (> *r-throttle* 1))
-(tk-assert "the boost bends the AI's gravity too" (> *r-pace* 1))
+(tk-assert "the boost bends the AI's gravity too" (< *r-pace* 1))
 (tk-assert "the boost lands on the AI only"
            (equal? (game-pace (duel-left *duel*)) 1))
 
@@ -1030,6 +1043,65 @@
   (tk-check "r does not restart the player's half"
             (game-lines (duel-left *duel*)) 7))
 (close-duel!)
+
+;; --------------------------------------------------------------------- ;;
+;;  the boot config — every flag branch of boot!                          ;;
+;; --------------------------------------------------------------------- ;;
+
+;; boot! is the CLI's only reader, and its branches were exercised only
+;; through the stock (empty) config. Pin the matrix: each flag combo
+;; lands on the screen it promises.
+(define (boot-with! cfg)
+  (host-reset!)
+  (set! *host-boot-config* cfg)
+  (set! *ai* #f)
+  (set! *director* #f)
+  (set! *ai-lookahead* #t)
+  (set-locale! 'en)
+  (open-window! window-width window-height "test")
+  (boot!))
+
+(boot-with! '())
+(tk-check "a bare boot lands on the title" (screen) 'title)
+
+(boot-with! '((mode . "sprint")))
+(tk-check "a mode alone does not start a match" (screen) 'title)
+
+(boot-with! '((autostart . #t)))
+(tk-check "bare autostart enters play" (screen) 'play)
+(tk-check "bare autostart is the classic marathon"
+          (config-mode-tag (game-config *st*)) 'marathon)
+
+(boot-with! '((autostart . #t) (mode . "sprint") (level . 5)))
+(tk-check "autostart with a mode enters play" (screen) 'play)
+(tk-check "the flag mode is the match's mode"
+          (config-mode-tag (game-config *st*)) 'sprint)
+(tk-check "the flag level is honoured" (game-level *st*) 5)
+
+(boot-with! '((autostart . #t) (level . 3)))
+(tk-check "bare autostart keeps its level wish" (game-level *st*) 3)
+
+(boot-with! '((duel . "wall")))
+(tk-check "a persona flag boots straight into the duel" (screen) 'duel)
+(close-duel!)
+
+(boot-with! '((duel . "nobody")))
+(tk-check "an unknown persona refuses to the title" (screen) 'title)
+
+(boot-with! '((ai . #t) (director . #t)))
+(tk-check "the ai flag flips the toggle" *ai* #t)
+(tk-check "the director flag flips its toggle" *director* #t)
+
+(boot-with! '((lookahead . #f)))
+(tk-check "the lookahead flag can turn the future off" *ai-lookahead* #f)
+
+(boot-with! '((locale . "mn")))
+(tk-check "the locale flag wins the session language" (current-locale) 'mn)
+(set-locale! 'en)
+
+(host-reset!)
+(open-window! window-width window-height "test")
+(boot!)
 
 (tk-report! "gameplay")
 

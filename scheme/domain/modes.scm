@@ -1,6 +1,6 @@
 ;;; domain/modes.scm — (tetris modes)
 ;;;
-;;; The four ways to play, as data. A *mode* is a closed variant — the set of
+;;; The six ways to play, as data. A *mode* is a closed variant — the set of
 ;;; ways a match can be scored and won — and a *mode config* is the record a
 ;;; menu hands to `new-game`: which mode, where the level starts, what the
 ;;; target is. Nothing here knows a key, a screen, or the host; the conductor
@@ -18,7 +18,7 @@
           (srfi 28)
           (srfi 89)
           (srfi 152)
-          (tetris geometry) (tetris board))
+          (tetris geometry) (tetris board) (tetris bag))
   (export mode?
           mode-names
           mode-config?
@@ -43,7 +43,7 @@
           clock-limit)
 
   (begin
-    ;; The closed four. Every dispatch on a mode anywhere in the program is a
+    ;; The closed six. Every dispatch on a mode anywhere in the program is a
     ;; variant-match over exactly these; a fifth way to play is a diff here
     ;; and nothing else.
     (define-variant mode (marathon) (sprint) (ultra) (cheese) (survival) (zen))
@@ -125,8 +125,8 @@
                                            (string-join (map symbol->string
                                                              (map car option-limits))
                                                         ", ")))))
-              ((not (number? v))
-               (raise (list "mode option expects a number" k v)))
+              ((not (and (exact? v) (integer? v)))
+               (raise (list "mode option expects an exact integer" k v)))
               (else
                (let ((lo (car (cadr limits))) (hi (cadr (cadr limits))))
                  (if (and (>= v lo) (<= v hi))
@@ -186,7 +186,7 @@
         ((cheese) "cheese")
         ((survival) "survival")
         ((zen) "zen")
-        (else "marathon")))
+        (else (raise (list "unknown mode" (config-mode c))))))
 
     ;; The config's tunables as the options alist a fresh match takes —
     ;; everything a replay needs to be the same match again.
@@ -200,10 +200,9 @@
     ;;  Cheese seeding                                                    ;;
     ;; ---------------------------------------------------------------- ;;
 
-    ;; The same Lehmer generator the bag owns, kept local: a cheese board is
-    ;; seeded from the match's seed, so a seeded cheese match replays exactly.
-    (define (mode-next-seed seed)
-      (modulo (* seed 48271) 2147483647))
+    ;; The Lehmer generator itself is the bag's (tetris bag) next-seed —
+    ;; one definition, so a generator change can never desynchronise a
+    ;; cheese board's holes from the bag's replay stream.
 
     ;; `rows` garbage rows at the bottom, each with one hole. The hole's
     ;; column is drawn off the generator — a fold, one row at a time.
@@ -211,7 +210,7 @@
       (let loop ((i 0) (seed seed) (board (make-board)))
         (if (>= i rows)
             board
-            (let* ((seed* (mode-next-seed seed))
+            (let* ((seed* (next-seed seed))
                    (hole (modulo seed* matrix-width))
                    (y (- matrix-height 1 i))
                    (row (make-vector matrix-width 'g)))

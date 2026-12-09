@@ -1,9 +1,15 @@
 """Fast Python AI placement kernel for Scheme Tetris.
 
-Mirrors ``scheme/domain/geometry.scm`` and ``scheme/domain/plan.scm`` exactly,
-replacing thousands of interpreted Scheme loops per piece with ~0.2 ms of
-native Python arithmetic. Policy (weights, lookahead toggle, hold threshold,
-steering, and pacing) remains in Scheme.
+Mirrors ``scheme/domain/geometry.scm`` and ``scheme/domain/plan.scm``
+term for term (well-depth, placement scoring, the hold probe's 0.5 gate
+and sampled columns, the joint/leaf scores), replacing thousands of
+interpreted Scheme loops per piece with ~0.2 ms of native Python
+arithmetic. Policy (weights, lookahead toggle, hold gate, drop-distance
+floor, steering tabu, and pacing) remains in Scheme — the conductor
+passes the lookahead gate and the side's budget (as a candidate cap)
+with the request. Two deliberate differences from the Scheme search:
+it plans in ~27 budgeted frames (latency the kernel does not pay), and
+its budget paces frames where the kernel's caps candidates.
 """
 
 from __future__ import annotations
@@ -104,13 +110,17 @@ def _bumpiness(hs: list[int]) -> int:
 
 
 def _wells_sum(hs: list[int]) -> int:
+    # plan.scm's well-depth, term for term: a column below BOTH
+    # neighbours contributes its linear depth, min(left, right) - h.
+    # (A triangular d*(d+1)/2 here silently re-ranked placements
+    # against the Scheme planner under identical weights.)
     total = 0
     for i in range(MATRIX_WIDTH):
         left = MATRIX_HEIGHT if i == 0 else hs[i - 1]
         right = MATRIX_HEIGHT if i == MATRIX_WIDTH - 1 else hs[i + 1]
         d = min(left, right) - hs[i]
         if d > 0:
-            total += d * (d + 1) // 2
+            total += d
     return total
 
 
@@ -126,12 +136,12 @@ def _score_profile(ws, prof: list[int], holes: int, attack: int) -> float:
     )
 
 
-def _sweep_1ply(board, heights: list[int], name: str, oy: int, ws) -> list[tuple[float, int, int, int]]:
+def _sweep_1ply(board, heights: list[int], name: str, oy: int, ws, xs=None) -> list[tuple[float, int, int, int]]:
     rots = _ROTATIONS[name]
     results = []
     for rot in range(4):
         shape = rots[rot]
-        for x in range(MATRIX_WIDTH):
+        for x in (range(MATRIX_WIDTH) if xs is None else xs):
             if not _shape_fits_at(board, shape, x, oy):
                 continue
             ly = _landing_row_hts(shape, x, oy, heights)
@@ -147,9 +157,16 @@ def _sweep_1ply(board, heights: list[int], name: str, oy: int, ws) -> list[tuple
 
 
 def _weights_tuple(weights) -> tuple[float, float, float, float, float, float]:
-    # shslisp record or vector/sequence: extract the 6 numeric weights.
+    # A plain sequence (what production passes) or a record: extract the
+    # numeric weights in plan order. Record fields are matched by name
+    # when the names are known — dict insertion order is not a contract.
     if hasattr(weights, "fields"):
-        vals = list(weights.fields.values())
+        fields = weights.fields
+        keys = ("cleared", "holes", "bumpiness", "wells", "attack", "roof")
+        if all(k in fields for k in keys[:5]):
+            vals = [fields[k] for k in keys if k in fields]
+        else:
+            vals = list(fields.values())
     else:
         vals = list(weights)
     while len(vals) < 6:
@@ -166,6 +183,7 @@ def host_best_placement(
     can_hold,
     weights,
     lookahead_k,
+    budget=None,
 ):
     """Return ``[x, rot, hold?]`` for the best placement, or ``False`` if none."""
     cur = str(cur_name)
@@ -183,17 +201,29 @@ def host_best_placement(
     cands.sort(key=lambda item: item[0], reverse=True)
     best_1ply_sc, best_x, best_rot, _ = cands[0]
 
-    # Hold check: if hold is available and the held/next piece beats cur by > 1.5
-    if can_hold:
+    # Hold check, the Scheme search's own gate (ai-should-hold?): only a
+    # cur piece scoring under 0.5 may be held away, and only when the
+    # sampled alternate (x in 2, 5, 7 at spawn — best-1ply-score's cheap
+    # probe) beats it by more than 1.5.
+    if can_hold and best_1ply_sc < 0.5:
         alt = str(hold_name) if hold_name is not False else (str(next_name) if next_name is not False else "")
         if alt and alt != cur and alt in _ROTATIONS:
-            alt_cands = _sweep_1ply(grid, heights, alt, 0, ws)
+            alt_cands = _sweep_1ply(grid, heights, alt, 0, ws, xs=(2, 5, 7))
             if alt_cands:
                 alt_best = max(item[0] for item in alt_cands)
                 if alt_best > best_1ply_sc + 1.5:
                     return [0, 0, True]
 
     k = int(lookahead_k)
+    if budget is not None:
+        # The conductor's per-frame budget becomes a work cap here: a
+        # persona with speed 4 prices fewer futures than one with 12.
+        # (In the Scheme search the same budget paces frames instead —
+        # the kernel is instant, so candidate count is its only knob.)
+        try:
+            k = min(k, max(1, int(budget)))
+        except (TypeError, ValueError):
+            pass
     nxt = str(next_name) if next_name is not False else ""
     if k > 0 and nxt in _ROTATIONS:
         nxt_rots = _ROTATIONS[nxt]

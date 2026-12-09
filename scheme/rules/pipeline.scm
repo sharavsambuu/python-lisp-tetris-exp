@@ -35,13 +35,7 @@
           ghost-cells
           ghost-cells/hts
           active-cells
-          lock-and-spawn
-          lock-active
-          spawn-piece
           receive-garbage
-          restart-match
-          check-victory
-          soft-fall
           playing?)
 
   (begin
@@ -330,17 +324,8 @@
     ;; dealt. (It used to be a second, unchecked path: a hold into a packed
     ;; well left a piece standing inside the stack, and the lock that followed
     ;; wrote over settled cells instead of topping out.)
-    (define (spawn-into state name bag)
-      (let ((p (make-falling name (spawn-x-for name) spawn-y 0)))
-        (if (cells-fit? (game-board state)
-                        (cells-at name 0 (spawn-x-for name) spawn-y))
-            (ok (with-event (game-with state active: p bag: bag)
-                            (spawned name)))
-            (if (eq? (config-mode-tag (game-config state)) 'zen)
-                (ok (with-event (game-with state board: (make-board) active: p bag: bag)
-                                (spawned name)))
-                (ok (with-event (game-with state active: p bag: bag phase: (over))
-                                (game-over)))))))
+    ;; spawn-into itself lives in (tetris game) now — the one spawn law,
+    ;; shared by the boot and every lock and hold here.
 
     ;; Draw the next piece. The one way a game ends: a spawn that does not
     ;; fit. That is not a refusal — it is the over phase, announced in the
@@ -350,10 +335,17 @@
         (spawn-into state name bag)))
 
     ;; The lock track: three arrows composed with the fish. Locking *then*
-    ;; spawning *then* asking whether the mode's win condition just fired —
-    ;; and nothing in between — is what makes top-out and victory honest.
+    ;; asking whether the mode's win condition just fired *then* spawning
+    ;; (only if the match is still live) — victory is read off the lock's
+    ;; own facts, so a completing lock can never be re-read as a top-out
+    ;; by the spawn that follows it.
+    (define (spawn-if-playing state)
+      (if (phase-playing? state)
+          (spawn-piece state)
+          (ok state)))
+
     (define (lock-and-spawn state)
-      ((>=> lock-active (>=> spawn-piece check-victory)) state))
+      ((>=> lock-active (>=> check-victory spawn-if-playing)) state))
 
     ;; The mode's win condition, read after every lock. A sprint's target
     ;; reached, a cheese board dug clean, an ultra clock run out — each is a
@@ -416,9 +408,12 @@
     ;; one: the next spawn that does not fit is the over phase — one
     ;; game-over path for every death.
     (define (receive-garbage state n)
-      (if (= n 0)
-          (ok state)
-          (let* ((holes
+      (cond ((not (and (exact? n) (integer? n) (>= n 0)))
+             (error "receive-garbage: n must be a nonnegative exact integer" n))
+            ((= n 0)
+             (ok state))
+            (else
+             (let* ((holes
                   (let loop ((seed (bag-seed (game-bag state))) (i 0) (acc '()))
                     (if (>= i n)
                         (reverse acc)
@@ -435,7 +430,7 @@
                  (bag (bag-advance (game-bag state) n)))
             (ok (with-event
                  (game-with state board: board active: active bag: bag)
-                 (garbage n))))))
+                 (garbage n)))))))
 
     ;; ------------------------------------------------------------------ ;;
     ;;  Gravity — the clock's arrow                                        ;;
@@ -535,16 +530,18 @@
     ;; the piece's current height (a rotation into a wall), which is how the
     ;; planner tells an impossible placement from a bad one.
     (define (landing-y-at state x rot)
-      (let* ((p (game-active state))
-             (name (falling-name p))
-             (shape (piece-cells name rot))
-             (b (game-board state)))
-        (if (not (shape-fits-at? b shape x (falling-y p)))
+      (let ((p (game-active state)))
+        (if (not p)
             #f
-            (let loop ((y (falling-y p)))
-              (if (shape-fits-at? b shape x (+ y 1))
-                  (loop (+ y 1))
-                  y)))))
+            (let* ((name (falling-name p))
+                   (shape (piece-cells name rot))
+                   (b (game-board state)))
+              (if (not (shape-fits-at? b shape x (falling-y p)))
+                  #f
+                  (let loop ((y (falling-y p)))
+                    (if (shape-fits-at? b shape x (+ y 1))
+                        (loop (+ y 1))
+                        y)))))))
 
     ;; The same answers in O(cells) instead of O(rows × cells): the
     ;; landing row reads straight off the settled column heights — the
@@ -572,12 +569,14 @@
                     (if (or (eq? best #f) (< cand best)) cand best))))))
 
     (define (landing-y/hts state hts x rot)
-      (let* ((p (game-active state))
-             (name (falling-name p))
-             (shape (piece-cells name rot)))
-        (if (not (shape-fits-at? (game-board state) shape x (falling-y p)))
+      (let ((p (game-active state)))
+        (if (not p)
             #f
-            (landing-row/hts shape x (falling-y p) hts matrix-height))))
+            (let* ((name (falling-name p))
+                   (shape (piece-cells name rot)))
+              (if (not (shape-fits-at? (game-board state) shape x (falling-y p)))
+                  #f
+                  (landing-row/hts shape x (falling-y p) hts matrix-height))))))
 
     ;; Where the piece would land, as cells — the ghost's shadow, from
     ;; precomputed heights. A piece that does not fit where it stands

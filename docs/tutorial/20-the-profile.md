@@ -18,10 +18,10 @@
 > console note — never a crash.
 
 Chapter 1 made a promise that sounds like a vow of poverty: the seam
-stays *closed* — sixteen names, and adding a seventeenth has to earn
-its place. This chapter is the story of two names earning theirs. The
-game grew a memory, and a memory is a *boundary* concern: the file
-lives in Python's world (paths, bytes, atomic renames), the *meaning*
+stays *closed* — a list short enough to read in one screen, and adding a
+name has to earn its place. This chapter is the story of two names earning
+theirs. The game grew a memory, and a memory is a *boundary* concern: the
+file lives in Python's world (paths, bytes, atomic renames), the *meaning*
 lives in Scheme's (what progress is, when it is final, what a corrupt
 document costs). Neither side should own both halves.
 

@@ -238,13 +238,13 @@ The `,_` wildcard is the SRFI's sharpest edge: **bare symbols are constants
 in this `match`**, matched by name — so the wildcard must be written `,_`.
 The codebase's comments repeat it because everyone writes this bug once.
 
-## 12.7 The `shslisp 0.2.3` standard-library additions (28, 64, 125, 152)
+## 12.7 The `shslisp` additions (28, 64, 125, 152 — and the road to 0.3.0)
 
 `shslisp 0.2.3` added four standard SRFIs that replace earlier hand-rolled
 helpers across the codebase:
 
 - **SRFI 28 (`format`)**: `(format #f "between ~a and ~a" lo hi)` in
-  `domain/modes.scm`, `(format #f "~a:~a" campaign-id index)` in
+  `domain/modes.scm`, `(format #f "~a:~a" campaign-id challenge-id)` in
   `content/campaign.scm`, and scoreboard/menu strings in `conductor/screens.scm`.
 - **SRFI 64 (`test-begin` / `test-assert` / `test-end`)**: backs
   `tests/scm/testkit.scm` so the Scheme test suites report through the standard
@@ -254,6 +254,10 @@ helpers across the codebase:
   for O(1) `tr` lookups per frame instead of linear `assq` walks.
 - **SRFI 152 (`string-join`)**: replaces the duplicated `join-with` helpers in
   `domain/modes.scm` and `content/campaign.scm`.
+
+The pin is now `shslisp 0.3.0`, which adds SRFI 158/190 (the coroutine
+search of chapter 8) and 226 on top of the four above; the judgment
+table grew the same row.
 
 ## 12.8 The judgment calls, in one table
 
@@ -267,6 +271,7 @@ helpers across the codebase:
 | 89 | `define*` for any constructor whose arguments have meanings |
 | 125 | `(make-hash-table eq?)` for larger read-heavy lookup maps (`locale.scm`) |
 | 152 | `string-join` instead of hand-rolled string-joining loops |
+| 158 + 190 | A coroutine generator for the budgeted search — resumable per frame, never a stall |
 | 197 | `chain` for one-shot left-to-right pipelines — never an inner loop |
 | 241 | `match` for tables read by constant patterns; remember `,_` |
 

@@ -27,10 +27,11 @@ from shslisp.types import NIL, intern, intern_keyword  # noqa: E402
 MODULES = ["core/rop", "domain/geometry", "domain/board", "domain/bag",
            "domain/modes", "domain/game", "domain/plan", "domain/telemetry", "domain/director", "rules/commands",
            "rules/kicks", "rules/scoring", "policies/gravity",
-           "rules/pipeline", "domain/duel", "content/campaign", "content/roster",
+           "rules/pipeline", "versus/duel", "content/campaign", "content/roster",
            "content/locale",
-           "conductor/profile", "presentation/view",
+           "conductor/profile", "presentation/fx", "presentation/view",
            "conductor/effects", "conductor/screens", "conductor/input",
+           "conductor/duel", "conductor/ai",
            "conductor/arcade"]
 
 K_TYPE = intern_keyword("type")

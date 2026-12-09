@@ -1,8 +1,8 @@
 # Chapter 18 — The duel
 
-*The files it dissects: `scheme/domain/duel.scm`, the `receive-garbage`
-arrow in `scheme/rules/pipeline.scm`, and the self-play section of
-`tests/scm/domain-tests.scm`.*
+*The files it dissects: `scheme/versus/duel.scm`, the `receive-garbage`
+arrow in `scheme/rules/pipeline.scm`, and the self-play suite in
+`tests/scm/self-play-tests.scm`.*
 
 > **Where you are.** The game plays (chapters 5–8), proves itself
 > (chapter 9), and paces itself (chapter 17). Every transition already

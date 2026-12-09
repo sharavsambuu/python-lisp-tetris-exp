@@ -2,7 +2,7 @@
 
 *The files it dissects: `scheme/content/roster.scm`, the `attack` term in
 `scheme/domain/plan.scm`, and the persona sweep in
-`tests/scm/domain-tests.scm`.*
+`tests/scm/self-play-tests.scm`.*
 
 > **Where you are.** The duel exists (chapter 18), and its loser is
 > whatever the pipeline says it is. But "the AI" is one voice. This
@@ -71,20 +71,22 @@ never imports the pipeline, and the purity fence (chapter 11) holds.
 ## 19.1 What the sweep actually shows
 
 A personality claim needs a measurement, the same way the director's
-pacing did (chapter 17). The sweep: same seed, same deal, each style on
-its own board for twenty locks, then read the board and the journal:
+pacing did (chapter 17). The sweep: each style on its own board for
+forty locks, three seeds, totals summed — one seed at twenty locks is
+a coin flip the roof term already flipped once (a 4-to-4 tie):
 
 ```scheme
-(let* ((wall (style-report (persona-weights (persona-by-id 'wall))))
-       (blitz (style-report (persona-weights (persona-by-id 'blitz)))))
-  (assert "blitz digs far more holes than the wall"
-          (> (cadr blitz) (* 2 (cadr wall))))
-  (assert "the wall's flat stack clears the early rows"
-          (>= (caddr wall) (caddr blitz))))
+(define *wall-sweep* (style-sweep (persona-weights (persona-by-id 'wall))))
+(define *blitz-sweep* (style-sweep (persona-weights (persona-by-id 'blitz))))
+(assert "blitz digs more holes than the wall, in aggregate"
+        (> (cadr *blitz-sweep*) (cadr *wall-sweep*)))
+(assert "the wall's flat stack clears more rows"
+        (> (caddr *wall-sweep*) (caddr *blitz-sweep*)))
 ```
 
-The numbers the seeds dealt: Blitz's board held **eight** holes to The
-Wall's **two** — but The Wall *cleared more rows* (4 to 3). That
+The numbers the seeds dealt, summed over the three seeds: Blitz's
+boards held **43** holes to The Wall's **30** — but The Wall *cleared
+more rows* (24 to 17). That
 inversion is the chapter's honest center: at one-ply depth, "attack
 appetite" does not show up as early aggression; it shows up as the mess
 a style will tolerate to keep pieces moving. The flat stack — the

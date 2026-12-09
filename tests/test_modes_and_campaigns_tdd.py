@@ -1,4 +1,4 @@
-"""Wave 7 TDD tests: survival & zen modes, dig-master & speed-demon campaigns."""
+"""TDD tests: survival & zen modes, dig-master & speed-demon campaigns."""
 
 from pathlib import Path
 

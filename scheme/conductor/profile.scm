@@ -86,11 +86,28 @@
   (cons (cons key value)
         (srfi-1:filter (lambda (e) (not (equal? (car e) key))) doc)))
 
+(define (profile-shelf-ok? doc key ok?)
+  (let ((entry (assoc key doc)))
+    (or (not entry) (ok? (cdr entry)))))
+
 (define (profile-valid? doc)
-  ;; The v1 contract: an alist whose version is exactly the number 1.
-  (and (list? doc)
-       (let ((entry (assoc "version" doc)))
-         (and entry (exact? (cdr entry)) (= (cdr entry) 1)))))
+  ;; The v1 contract: an alist whose version is exactly the number 1,
+  ;; and every shelf that is present has the shape its readers expect.
+  ;; A shelf of the wrong shape is a foreign document — the caller
+  ;; starts fresh rather than crashing on a later read. An absent
+  ;; shelf is fine: readers default it.
+  (guard (e (#t #f))
+    (and (list? doc)
+         (let ((entry (assoc "version" doc)))
+           (and entry (exact? (cdr entry)) (= (cdr entry) 1)))
+         (profile-shelf-ok? doc "bests" list?)
+         (profile-shelf-ok? doc "done" list?)
+         (profile-shelf-ok? doc "records" list?)
+         (profile-shelf-ok? doc "leashes" list?)
+         (profile-shelf-ok? doc "ladder"
+                            (lambda (v) (and (exact? v) (>= v 0))))
+         (profile-shelf-ok? doc "locale" string?)
+         (profile-shelf-ok? doc "name" string?))))
 
 (define (profile-note . parts)
   (display "profile: ")
@@ -108,6 +125,13 @@
 
 (define (dotted->pairs alist)
   (map (lambda (e) (list (car e) (cdr e))) alist))
+
+(define (shelf-pairs doc key)
+  ;; One shelf's restore, guarded: a shape the conversion cannot read
+  ;; is that shelf's fresh start, not the boot's crash.
+  (guard (e (#t (profile-note "bad shelf " key "; starting empty") '()))
+    (let ((v (profile-ref doc key '())))
+      (if (list? v) (dotted->pairs v) '()))))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  Load, sync, save                                                      ;;
@@ -145,10 +169,10 @@
   ;; The session state the document owns, restored into the conductor's
   ;; shapes. A locale on the command line still wins: boot! re-runs its
   ;; own `set-locale!` after this when the flag was carried.
-  (set! *bests* (dotted->pairs (profile-ref *profile* "bests" '())))
-  (set! *done*  (dotted->pairs (profile-ref *profile* "done" '())))
+  (set! *bests* (shelf-pairs *profile* "bests"))
+  (set! *done*  (shelf-pairs *profile* "done"))
   (let ((loc (profile-ref *profile* "locale" #f)))
-    (if loc (set-locale! (string->symbol loc)) #f)))
+    (if (string? loc) (set-locale! (string->symbol loc)) #f)))
 
 (define (profile-sync-progress!)
   ;; The session's progress, folded into the document. Called at the

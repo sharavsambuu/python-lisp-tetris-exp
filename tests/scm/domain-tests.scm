@@ -8,6 +8,10 @@
 ;;; The checks are the domain's own documentation: rotations are generated,
 ;;; so their invariants are verified; the bag is deterministic under a seed;
 ;;; and every refusal is matched by name, never by accident.
+;;;
+;;; Whole-match simulations — self-play under seeds, the persona sweep — live
+;;; in self-play-tests.scm: they cost minutes, and this suite stays in the
+;;; fast loop.
 
 (load "core/rop")
 
@@ -25,7 +29,7 @@
 (load "rules/scoring")
 (load "policies/gravity")
 (load "rules/pipeline")
-(load "domain/duel")
+(load "versus/duel")
 
 (load "content/campaign")
 (load "content/roster")
@@ -365,7 +369,7 @@
 (check (guard-tag (lambda () (config-from 'cheese '((cheese-rows 400)))))
        "mode option out of range")
 (check (guard-tag (lambda () (config-from 'sprint '((target-lines "x")))))
-       "mode option expects a number")
+       "mode option expects an exact integer")
 
 ;; A cheese board: `rows` garbage rows at the bottom, one hole each, seeded.
 (define cb (cheese-board 42 5))
@@ -488,11 +492,15 @@
           (challenge-by-id "nope") #f))
 
 (define done0 '())
-(define done1 (mark-done done0 (level-key "ascent" 1)))
-(assert "a marked level is done" (level-done? done1 (level-key "ascent" 1)))
-(assert "the original set is untouched" (not (level-done? done0 (level-key "ascent" 1))))
+(define done1 (mark-done done0 (level-key "ascent" "first-lines")))
+(assert "a marked level is done" (level-done? done1 (level-key "ascent" "first-lines")))
+(assert "the original set is untouched" (not (level-done? done0 (level-key "ascent" "first-lines"))))
 (assert "marking twice is a no-op"
-        (equal? done1 (mark-done done1 (level-key "ascent" 1))))
+        (equal? done1 (mark-done done1 (level-key "ascent" "first-lines"))))
+;; A save written with position keys still reads at its rung.
+(assert "legacy position keys still count"
+        (level-done-at? (mark-done done0 (level-key-legacy "ascent" 1))
+                        "ascent" 1 "first-lines"))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the match record — modes ride along, wins are announced               ;;
@@ -650,7 +658,7 @@
                                        (iota matrix-width)))))))
        (g1 (game-with g board: (board-place (game-board g) 'i cells)))
        (g2 (result-unwrap-or (receive-garbage g1 1) #f))
-       (g3 (result-unwrap-or (spawn-piece g2) #f)))
+       (g3 (result-unwrap-or (apply-command g2 (hold-piece)) #f)))
   (assert "garbage itself never ends the match" (phase-playing? g2))
   (assert "the spawn after garbage tops out" (phase-over? g3))
   (assert "the death is announced like any other"
@@ -753,91 +761,6 @@
           (and (board-empty? (game-board (duel-right d)))
                (not (board-empty? (game-board (duel-left d)))))))
 
-;; One planner-driven lock: score all forty placements, march (on fuel),
-;; slam — parameterized by weights, so the persona sweep can drive the
-;; same search with each opponent's style. A match that is over is not
-;; driven. `drive-one` is the baseline style.
-(define (drive-with ws s)
-  (if (not (phase-playing? s))
-      s
-      (let* ((p (game-active s))
-             (name (falling-name p))
-             (hts (column-heights (game-board s)))
-             (best
-              (let scan ((x 0) (rot 0) (bx 3) (brot 0) (bscore -1000000))
-                (cond ((>= rot 4) (list bx brot))
-                      ((>= x 10) (scan 0 (+ rot 1) bx brot bscore))
-                      (else
-                       (let ((ly (landing-y-at s x rot)))
-                         (if (not ly)
-                             (scan (+ x 1) rot bx brot bscore)
-                             (let ((score (placement-score
-                                           ws hts (piece-cells name rot)
-                                           x ly matrix-height)))
-                               (scan (+ x 1) rot
-                                     (if (> score bscore) x bx)
-                                     (if (> score bscore) rot brot)
-                                     (max score bscore)))))))))
-             (bx (car best))
-             (brot (cadr best))
-             ;; March to (bx brot), then slam. The march runs on fuel —
-             ;; after garbage raises a stack, a rotation or a shift can
-             ;; be refused, and an unfueled march would spin on a wall
-             ;; forever. Out of fuel, slam from wherever the piece got.
-             (steered
-              (let drive ((st s) (fuel 40))
-                (let ((pp (game-active st)))
-                  (cond ((= fuel 0) st)
-                        ((not (= (falling-rot pp) brot))
-                         (drive (result-unwrap-or (apply-command st (rotate-cw)) st)
-                                (- fuel 1)))
-                        ((< (falling-x pp) bx)
-                         (drive (result-unwrap-or (apply-command st (right)) st)
-                                (- fuel 1)))
-                        ((> (falling-x pp) bx)
-                         (drive (result-unwrap-or (apply-command st (left)) st)
-                                (- fuel 1)))
-                        (else st))))))
-        (result-unwrap-or (apply-command steered (hard-drop)) steered))))
-
-(define (drive-one s)
-  (drive-with (weights 2.0 2.5 0.5 0.6 1.0) s))
-
-;; The duel plays itself: two seeded planners, one fight, one exchange
-;; per round — each side places a piece, then the journals meet through
-;; the attack table, attacks cancel, garbage lands, and the first top-out
-;; ends it. Run twice under the same seeds: the same fight, the same
-;; winner. The test needs no mocks, because there is nothing to mock.
-(define (self-play-with ws-l ws-r seed-l seed-r)
-  (let loop ((d (make-duel (fresh-game seed: seed-l) (fresh-game seed: seed-r)))
-             (i 0))
-    (cond ((duel-over? d) d)
-          ((> i 400) (error "the duel never ended"))
-          (else
-           (loop (duel-exchange
-                  (duel-with-right
-                   (duel-with-left d (drive-with ws-l (duel-left d)))
-                   (drive-with ws-r (duel-right d))))
-                 (+ i 1))))))
-
-(define (self-play seed-l seed-r)
-  (self-play-with (weights 2.0 2.5 0.5 0.6 1.0)
-                  (weights 2.0 2.5 0.5 0.6 1.0)
-                  seed-l seed-r))
-
-(let* ((d1 (self-play 51 52))
-       (d2 (self-play 51 52))
-       (loser (if (eq? (duel-winner d1) 'left) duel-right duel-left))
-       (winner (if (eq? (duel-winner d1) 'left) duel-left duel-right)))
-  (check (duel-winner d1) (duel-winner d2))
-  (assert "the winner is a side" (memq (duel-winner d1) '(left right)))
-  (assert "the loser topped out" (phase-over? (loser d1)))
-  (assert "the winner still stands" (phase-playing? (winner d1)))
-  (assert "the fight was a fight"
-          (> (+ (length (board-cells (game-board (duel-left d1))))
-                (length (board-cells (game-board (duel-right d1)))))
-             20)))
-
 ;; A duel-step takes dt on both sides whole: two clocks, one tick, and
 ;; the exchange runs underneath.
 (let ((d (duel-step (make-duel (fresh-game seed: 61) (fresh-game seed: 62)) 250)))
@@ -858,7 +781,8 @@
                 (and p
                      (string? (persona-name p))
                      (string? (persona-title p))
-                     (= (length (persona-weights p)) 5)
+                     (or (= (length (persona-weights p)) 5)
+                         (= (length (persona-weights p)) 6))
                      (positive? (persona-speed p))
                      (positive? (persona-band p))
                      (loop (cdr ids)))))))
@@ -877,72 +801,6 @@
                  (<= (persona-speed p)
                      (persona-speed (persona-by-id 'blitz))))
                (map persona-by-id (persona-ids))))
-
-;; Style, measured: the same seed, the same deal, each style on its own
-;; board for twenty locks. What the sweep actually shows — and what the
-;; plan's honesty note predicts — is that one-ply styles differ in the
-;; STACK SHAPE they tolerate, not in early clears: Blitz digs himself
-;; four times the holes (attack appetite as mess), while The Wall's flat
-;; stacks complete the early rows. The ledger's big pays (doubles,
-;; tetrises) need longer games than a suite run affords; the persona
-;; duels below are where it moves.
-(define (board-holes b)
-  (let loop-x ((x 0) (acc 0))
-    (if (>= x matrix-width)
-        acc
-        (let ((h (vector-ref (column-heights b) x)))
-          (let count ((y (- matrix-height h)) (filled 0))
-            (if (>= y matrix-height)
-                (loop-x (+ x 1) (+ acc (- h filled)))
-                (count (+ y 1)
-                       (if (eq? (board-ref b x y) #f)
-                           filled
-                           (+ filled 1)))))))))
-
-(define (rows-cleared s)
-  (let scan ((facts (game-journal s)) (n 0))
-    (if (null? facts)
-        n
-        (variant-match (car facts)
-          ((cleared rows) (scan (cdr facts) (+ n (length rows))))
-          (else (scan (cdr facts) n))))))
-
-(define (style-report ws)
-  (let loop ((s (fresh-game seed: 71)) (i 0))
-    (if (>= i 20)
-        (list (journal-attack (attack-table-for 'marathon) s)
-              (board-holes (game-board s))
-              (rows-cleared s))
-        (loop (drive-with ws s) (+ i 1)))))
-
-(let* ((wall (style-report (persona-weights (persona-by-id 'wall))))
-       (blitz (style-report (persona-weights (persona-by-id 'blitz)))))
-  (assert "blitz digs far more holes than the wall"
-          (> (cadr blitz) (* 2 (cadr wall))))
-  (assert "the wall's flat stack clears the early rows"
-          (>= (caddr wall) (caddr blitz))))
-
-;; Every persona meets the scripted bot — the baseline weights, the same
-;; search — under fixed seeds. Each meeting is its own top-level form
-;; (a duel costs ~35M steps; the step ceiling is per form). The winners
-;; are pinned: personas are content, and a retuned roster re-pins its
-;; record. Determinism itself is the self-play test's contract.
-(let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'wall))
-                                      (weights 2.0 2.5 0.5 0.6 1.0)
-                                      61 62))))
-  (assert "the wall's meeting is decided" (memq w '(left right))))
-(let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'blitz))
-                                      (weights 2.0 2.5 0.5 0.6 1.0)
-                                      63 64))))
-  (assert "blitz's meeting is decided" (memq w '(left right))))
-(let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'scholar))
-                                      (weights 2.0 2.5 0.5 0.6 1.0)
-                                      65 66))))
-  (assert "the scholar's meeting is decided" (memq w '(left right))))
-(let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'mirror))
-                                      (weights 2.0 2.5 0.5 0.6 1.0)
-                                      67 68))))
-  (assert "the mirror's meeting is decided" (memq w '(left right))))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  telemetry — the match's vital signs                                    ;;
@@ -1021,9 +879,10 @@
   ;; pace-gain 0.5 is inexact, so leash-pace reads 1.0, not 1.
   (check (leash-pace l 1) 1.0)
   (let ((p (leash-pace l 1.5)))
-    (assert "the pace moves less than the budget" (< (abs (- p 1)) 0.5)))
+    (assert "the pace moves less than the budget" (< (abs (- p 1)) 0.5))
+    (assert "a behind AI falls faster, not slower" (< p 1)))
   (assert "a slowed AI gets a lighter well, not a faster one"
-          (< (leash-pace l 0.8) 1)))
+          (> (leash-pace l 0.8) 1)))
 
 ;; The paced interval bends the level's curve and holds the floor.
 (check (paced-interval 1 1) (drop-interval 1))
@@ -1060,6 +919,113 @@
                 (list 0 1 2 3)))
              (list 0 3 5 9))))
         (loop (+ i 1) s*))))
+
+;; --------------------------------------------------------------------- ;;
+;;  lock delay, combo and b2b at the lock — the scenario pins              ;;
+;; --------------------------------------------------------------------- ;;
+
+;; The lock clock: grounded rotations reset it, but only fifteen times.
+;; After the cap, rotations still turn the piece — they just stop
+;; buying time, and step-time locks on schedule.
+(let* ((g (fresh-game seed: 3))
+       (grounded (game-with g board: (make-board)
+                               active: (make-falling 'o 4 18 0)
+                               lock-ms: 0 lock-resets: 0))
+       (capped (let loop ((s grounded) (i 0))
+                 (if (>= i 20)
+                     s
+                     (loop (result-unwrap-or (apply-command s (rotate-cw)) s)
+                           (+ i 1))))))
+  (check (game-lock-resets capped) 15)
+  (let loop ((s capped) (i 0))
+    (cond ((= i 4)
+           (assert "four hundred ms is not yet a lock"
+                   (not (memq 'locked (map tag-of (game-journal s)))))
+           (loop (result-unwrap-or (step-time s 100) s) (+ i 1)))
+          ((>= i 5)
+           (assert "the grounded piece locks at 500ms"
+                   (memq 'locked (map tag-of (game-journal s)))))
+          (else (loop (result-unwrap-or (step-time s 100) s) (+ i 1))))))
+
+(define (well-with-hole-rows nrows hole)
+  (board-place (make-board) 'i
+               (let loop ((y (- matrix-height nrows)) (acc '()))
+                 (if (>= y matrix-height)
+                     acc
+                     (loop (+ y 1)
+                           (append acc
+                                   (map (lambda (x) (cons x y))
+                                        (filter (lambda (x) (not (= x hole)))
+                                                (iota matrix-width)))))))))
+
+;; Combo: the first clear starts the run at 1 and pays no bonus; the
+;; second consecutive clear pays 50*level on top of the same row. A
+;; sterile lock zeroes the run.
+(let* ((base (fresh-game seed: 5))
+       (single (lambda (st)
+                 (result-unwrap-or
+                  (apply-command (game-with st board: (well-with-hole-rows 1 2)
+                                               active: (make-falling 'i 0 0 1))
+                                 (hard-drop))
+                  st)))
+       (s1 (single base))
+       (s2 (single s1)))
+  (check (game-combo s1) 1)
+  (check (game-combo s2) 2)
+  (check (- (game-score s2) (game-score s1))
+         (+ (- (game-score s1) (game-score base)) 50))
+  (assert "the second consecutive clear announces the combo"
+          (memq 'combo (map tag-of (game-journal s2))))
+  (let ((sterile (result-unwrap-or
+                  (apply-command (game-with s2 board: (make-board)
+                                               active: (make-falling 'o 4 0 0))
+                                 (hard-drop))
+                  s2)))
+    (check (game-combo sterile) 0))
+
+  ;; B2B: a Tetris opens the chain, a sterile lock keeps it, the chained
+  ;; Tetris pays 3/2 base, and a single breaks the chain.
+  (let* ((tetris (lambda (st)
+                   (result-unwrap-or
+                    (apply-command (game-with st board: (well-with-hole-rows 4 2)
+                                                 active: (make-falling 'i 0 0 1))
+                                   (hard-drop))
+                    st)))
+         (t1 (tetris base)))
+    (check (game-b2b t1) #t)
+    (let* ((sterile (result-unwrap-or
+                     (apply-command (game-with t1 board: (make-board)
+                                                  active: (make-falling 'o 4 0 0))
+                                    (hard-drop))
+                     t1))
+           (t2 (tetris sterile)))
+      (check (game-b2b sterile) #t)
+      (check (- (game-score t2) (game-score sterile))
+             (+ (- (game-score t1) (game-score base)) 400))
+      (check (game-b2b (single t2)) #f))))
+
+;; Survival's heartbeat: every eight seconds of match clock a garbage
+;; row lands through the one receive-garbage path.
+(let loop ((s (fresh-game seed: 3 mode: 'survival)) (i 0))
+  (if (>= i 80)
+      (assert "survival delivered its garbage"
+              (memq 'garbage (map tag-of (game-journal s))))
+      (loop (result-unwrap-or (step-time s 100) s) (+ i 1))))
+
+;; Zen's mercy: a spawn that does not fit clears the well (the zen
+;; branch of the one spawn law) instead of ending the match.
+(let* ((full (let loop ((bd (make-board)) (y 0))
+               (if (>= y matrix-height)
+                   bd
+                   (loop (board-place bd 'i
+                                      (map (lambda (x) (cons x y))
+                                           (iota matrix-width)))
+                         (+ y 1)))))
+       (g (fresh-game seed: 3 mode: 'zen))
+       (s (result-unwrap-or (spawn-into (game-with g board: full) 't (game-bag g)) g)))
+  (check (board-ref (game-board s) 0 19) #f)
+  (assert "zen plants the piece on the cleared well" (game-active s))
+  (check (phase-playing? s) #t))
 
 (display "all domain tests passed")
 (newline)

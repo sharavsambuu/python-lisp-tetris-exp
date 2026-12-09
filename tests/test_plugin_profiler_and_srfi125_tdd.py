@@ -1,4 +1,4 @@
-"""Wave 2 TDD tests: R-01 --plugin CLI, R-03 measure_calls profiler, and (srfi 125) locale lookup."""
+"""TDD tests: R-01 --plugin CLI, R-03 measure_calls profiler, and (srfi 125) locale lookup."""
 
 import os
 from pathlib import Path
@@ -25,7 +25,7 @@ def test_t21_shs_plugin_cli_installs_headless_pygame_host():
             "--plugin",
             "host.pygame_host:install",
             "-e",
-            "(autostart?)",
+            "(assq 'autostart (boot-config))",
         ],
         cwd=str(ROOT),
         env=env_vars,

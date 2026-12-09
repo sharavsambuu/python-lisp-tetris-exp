@@ -3,7 +3,7 @@
 ;;;
 ;;;   SHS_PATH=scheme:tests/scm env/bin/shs run tests/scm/run-all.scm
 ;;;
-;;; One interpreter, all four suites, each `(load ...)`ed in sequence and
+;;; One interpreter, all five suites, each `(load ...)`ed in sequence and
 ;;; isolated by `guard` — a red suite is reported and the walk continues,
 ;;; and any failure at all ends the run with a raised error, so the exit
 ;;; code a CI wrapper sees is honest. The suites share one environment:
@@ -38,6 +38,7 @@
     #t))
 
 (ra-run! "domain"   "domain-tests.scm")
+(ra-run! "self-play" "self-play-tests.scm")
 (ra-run! "gameplay" "gameplay-tests.scm")
 (ra-run! "ui"       "ui-tests.scm")
 (ra-run! "shell"    "shell-tests.scm")

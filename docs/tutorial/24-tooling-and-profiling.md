@@ -1,7 +1,7 @@
 # Chapter 24 — Debugging, profiling, and the plugin seam
 
 > **Where you are.** You have a complete game running across the Python/Scheme
-> seam. This chapter covers the `shslisp 0.2.3` tooling wired into
+> seam. This chapter covers the `shslisp 0.3.0` tooling wired into
 > `host/pygame_host.py` and `tests/scm/testkit.scm` so you can inspect errors,
 > probe the host from the CLI, measure hot paths by procedure, and run Scheme
 > suites against a standard test runner.
@@ -22,8 +22,13 @@ That means you can drop straight into a REPL or run one-liners against the
 real host primitives without writing custom Python bootstrap code:
 
 ```sh
-SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m shslisp --plugin host.pygame_host:install -e "(autostart?)"
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m shslisp --plugin host.pygame_host:install -e "(length (boot-config))"
 ```
+
+The boot config answers the CLI flags as an alist — empty when the run
+carried none, `((autostart . #t))` when it did — so the plugin is enough to
+reach every primitive the game itself uses. (The example prints `0`: no
+flags were carried.)
 
 Or launch an interactive REPL with `--plugin host.pygame_host:install` (with no
 `-e`) to load `domain/board.scm` and experiment with placements interactively.

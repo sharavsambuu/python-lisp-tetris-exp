@@ -10,8 +10,9 @@ interpreter, one budget knob, and the pixels only SDL can prove.
 tests/
 ├── scm/                        the suites themselves — Scheme
 │   ├── testkit.scm             the assertion kit: collect failures, report, raise
-│   ├── fake-host.scm           the host, as data: all 16 primitives in Scheme
+│   ├── fake-host.scm           the host, as data: the primitives in Scheme
 │   ├── domain-tests.scm        the pure domain, headless
+│   ├── self-play-tests.scm     whole matches through the pure planner (no host)
 │   ├── gameplay-tests.scm      whole matches through the real conductor loop
 │   ├── ui-tests.scm            screens asserted against the draw-call log
 │   ├── shell-tests.scm         every screen transition, keys through the queue
@@ -19,16 +20,23 @@ tests/
 ├── test_scheme.py              pytest as bootstrap: fresh env + step budget per suite
 ├── test_shell_traversal.py     the shell walked through scripted keyword events
 ├── test_menu_transitions.py    the same transition map through the REAL pygame pump
-└── test_host_smoke.py          the real SDL edge: subprocess runs, a pixel test
+├── test_kernel_and_fences.py   kernel↔planner parity + seam fences (fast)
+├── test_host_smoke.py          the real SDL edge: subprocess runs, a pixel test
+└── test_*_tdd.py               feature suites grown with their features (plugin,
+                                profiler, SRFIs, gravity/lock-delay, AI hold,
+                                modes/campaigns, fx/menu, coroutines)
 ```
 
 # The two hosts
 
-The edge modules speak to nineteen primitives (`open-window!`, `tick!`,
-`poll-events!`, `draw-rect!`, `sfx!`, …). The tests implement that contract
-**twice**:
+The edge modules speak to the primitives in `PygameHost.primitives()`
+(`open-window!`, `tick!`, `poll-events!`, `draw-rect!`, `sfx!`, … — a fence
+test pins the set). The tests implement that contract **twice**:
 
-- **`fake-host.scm`** — the same nineteen names in pure Scheme. Every painter
+- **`fake-host.scm`** — the same names in pure Scheme, minus
+  `host-best-placement` by design (the suites keep exercising the Scheme
+  search; the production kernel is covered by parity + smoke tests).
+  Every painter
   call is recorded in `*host-log*`; events are queued as the same
   `type:`/`key:` alists the real pump builds; the clock answers scripted dt
   values; and the DAS/ARR repeat pump runs the same cadence and the same
@@ -50,6 +58,7 @@ nothing releases it — a physical keyboard sends KEYUP. The flood of stale
 | suite | runs against | asserts on | failure style |
 |---|---|---|---|
 | `domain-tests.scm` | nothing — pure calls | values and invariants | raises on first failure |
+| `self-play-tests.scm` | nothing — the planner drives both sides | duel outcomes, style totals | raises on first failure |
 | `gameplay-tests.scm` | the real conductor loop + fake host | match state, phases, sfx log | kit: collected, reported |
 | `ui-tests.scm` | screens + fake host | which texts painted where, fit in the window | kit: collected, reported |
 | `shell-tests.scm` | the shell + fake host | `*screen*` and the phase after every key | kit: collected, reported |
@@ -58,9 +67,9 @@ nothing releases it — a physical keyboard sends KEYUP. The flood of stale
 `test-assert`, `test-end`): `tk-check`/`tk-assert` (sugared per suite —
 `define-syntax` does not cross a file boundary in this loader) record pass
 and fail; `tk-report!` prints the tally and raises if anything failed, so a
-clean load is still the green light. `domain-tests` predates the kit and
-raises on the first surprise; either way, **no output is not success** — a
-suite ends with a printed verdict or a red exception.
+clean load is still the green light. `domain-tests` and `self-play-tests`
+predate the kit and raise on the first surprise; either way, **no output is
+not success** — a suite ends with a printed verdict or a red exception.
 
 
 # Run them
@@ -69,8 +78,9 @@ suite ends with a printed verdict or a red exception.
 # everything (the CI door):
 python -m pytest tests/ -q
 
-# the fast loop: pure domain + purity fence + shell traversal, seconds not
-# minutes — skips the whole-match walks and the subprocess smoke runs:
+# the fast loop: the pure domain, the purity fences, the screens, the
+# feature suites, and the real-pump menu walk — about a minute. It skips
+# the whole-match walks (self-play included) and the subprocess smoke runs:
 python -m pytest tests/ -m "not slow" -q
 
 # everything, including the full run-all walk (it re-runs every Scheme
@@ -83,11 +93,12 @@ SHS_PATH=scheme:tests/scm env/bin/shs run tests/scm/run-all.scm
 # one suite, straight through the interpreter:
 SHS_PATH=scheme:tests/scm env/bin/shs run tests/scm/ui-tests.scm
 ```
+(Windows: `env\Scripts\shs` with `SHS_PATH=scheme;tests/scm`.)
 
 The `slow` marker (registered in `pytest.ini`) covers the suites that play
-whole matches or boot real subprocesses: the gameplay/shell Scheme walks,
-the painter bench, and all of `test_host_smoke.py`. The fast loop is for
-iterating; the CI door still runs everything.
+whole matches or boot real subprocesses: the self-play and gameplay/shell
+Scheme walks, the painter bench, and all of `test_host_smoke.py`. The fast
+loop is for iterating; the CI door still runs everything.
 
 The step budget, honestly: the interpreter charges each top-level form its
 own hang-detector budget (5M steps by default), and that raise is *not* a
@@ -95,7 +106,7 @@ Scheme condition — a hang detector the program could `guard` away would be
 no detector at all. Whole-match simulations (the AI steering a sprint,
 gravity slam after gravity slam) cost millions of steps per form, so the
 pytest bootstrap raises the ceiling (`shslisp.evaluator.STEPS_BUDGET`: 50M per
-suite, 500M for `run-all`'s whole walk). Under a bare `shs run`, suites whose
+suite, 150M for the self-play walk, 500M for `run-all`'s whole walk). Under a bare `shs run`, suites whose
 heaviest form fits the default budget pass today (`ui-tests`); the rest stop
 with `LispBudgetError` — the interpreter refusing to look hung, not a test
 failure. The permanent fix is a `--budget` flag on the interpreter CLI
@@ -155,6 +166,9 @@ two disagree, one of the hosts is lying, and the suite tells you which.
 # Which suite for a new test?
 
 - A pure function, invariant, or refusal → `domain-tests.scm`.
+- A whole-match simulation with no host at all (self-play under seeds, a
+  persona's style measured over many locks) → `self-play-tests.scm`; it is
+  marked `slow`, because one duel is ~35M interpreter steps.
 - Match behavior a player would notice (DAS rhythm, scoring chains, a won
   ladder, the way out of a finished match) → `gameplay-tests.scm`.
 - What a screen paints and whether it fits → `ui-tests.scm`.

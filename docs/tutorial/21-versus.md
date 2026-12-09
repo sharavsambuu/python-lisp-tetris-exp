@@ -47,7 +47,7 @@ The Scheme side builds one flat list — seven numbers a cell, pushed in
 reverse so one `reverse` finishes the job — and crosses once. The
 board dropped from ~27 ms to ~2 ms; the two-board worst frame to a few
 milliseconds, pinned by a bench test that paints **two full boards**
-every run. The seam is nineteen names now, and the nineteenth is the
+every run. The seam gained a name here, and the new one is the
 cheapest one in the vocabulary per rectangle painted.
 
 ## 21.2 Two wells, one window

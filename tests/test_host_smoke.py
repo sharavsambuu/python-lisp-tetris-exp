@@ -208,11 +208,12 @@ def test_step_budget_is_a_per_frame_ceiling(tmp_path):
                     "domain/modes", "domain/game", "domain/plan",
                     "domain/telemetry", "domain/director",
                     "rules/commands", "rules/kicks", "rules/scoring",
-                    "policies/gravity", "rules/pipeline", "domain/duel",
+                    "policies/gravity", "rules/pipeline", "versus/duel",
                     "content/campaign", "content/roster", "content/locale",
-                    "conductor/profile", "presentation/view",
+                    "conductor/profile", "presentation/fx", "presentation/view",
                     "conductor/effects", "conductor/screens",
-                    "conductor/input", "conductor/arcade"]:
+                    "conductor/input", "conductor/duel", "conductor/ai",
+                    "conductor/arcade"]:
             load_lisp(env, SCHEME / (mod + ".scm"))
 
         run('(open-window! 640 640 "test")', env)
@@ -316,10 +317,11 @@ def test_painter_paints():
                 "domain/modes", "domain/game", "domain/plan",
                 "domain/telemetry", "domain/director",
                 "rules/commands", "rules/kicks", "rules/scoring",
-                "policies/gravity", "rules/pipeline", "domain/duel", "content/campaign",
-                "content/roster", "content/locale", "conductor/profile", "presentation/view",
+                "policies/gravity", "rules/pipeline", "versus/duel", "content/campaign",
+                "content/roster", "content/locale", "conductor/profile", "presentation/fx", "presentation/view",
             "conductor/effects", "conductor/screens",
-            "conductor/input", "conductor/arcade"]:
+            "conductor/input", "conductor/duel", "conductor/ai",
+            "conductor/arcade"]:
         load_lisp(env, SCHEME / (mod + ".scm"))
 
     run('(open-window! 640 640 "test")', env)

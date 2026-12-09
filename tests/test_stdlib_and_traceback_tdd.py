@@ -1,4 +1,4 @@
-"""Wave 1 TDD tests: (srfi 152), (srfi 28), and LispError.format_traceback()."""
+"""TDD tests: (srfi 152), (srfi 28), and LispError.format_traceback()."""
 
 from pathlib import Path
 import sys
@@ -16,6 +16,7 @@ def _make_domain_env():
     env = make_env(search_paths=[SCHEME])
     load_lisp(env, SCHEME / "domain" / "geometry.scm")
     load_lisp(env, SCHEME / "domain" / "board.scm")
+    load_lisp(env, SCHEME / "domain" / "bag.scm")
     load_lisp(env, SCHEME / "domain" / "modes.scm")
     load_lisp(env, SCHEME / "content" / "campaign.scm")
     return env
@@ -35,7 +36,7 @@ def test_t11_modes_and_campaign_use_srfi_152_instead_of_join_with():
     err = run("(guard (e (#t e)) (config-from 'bogus '()))", env=env)
     assert err[0] == "unknown mode"
     assert "marathon, sprint, ultra, cheese" in err[2]
-    assert run('(level-key "ascent" 3)', env=env) == "ascent:3"
+    assert run('(level-key "ascent" "first-lines")', env=env) == "ascent:first-lines"
 
 
 def test_t12_modes_and_screens_use_srfi_28_format():

@@ -20,6 +20,7 @@
   (import (scheme base)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
           (srfi 89)
+          (tetris result)
           (tetris geometry) (tetris board) (tetris bag) (tetris modes))
   (export phase?
           make-falling
@@ -82,7 +83,8 @@
           with-events
           journal-drained
           new-game
-          fresh-game)
+          fresh-game
+          spawn-into)
 
   (begin
     ;; The phases, as one closed set. Every dispatch on phase anywhere in the
@@ -259,17 +261,22 @@
       (let* ((config (config-from mode-name options))
              (level (if start-level
                         start-level
-                        (config-starting-level config)))
-             (b (if (cheese-config? config)
-                    (cheese-board seed (config-cheese-rows config))
-                    (make-board))))
+                        (config-starting-level config))))
+        (if (not (and (exact? level) (integer? level)
+                      (>= level 1) (<= level 999)))
+            (raise (list "starting level expects an exact integer between 1 and 999"
+                         level))
+            #f)
+        (let ((b (if (cheese-config? config)
+                     (cheese-board seed (config-cheese-rows config))
+                     (make-board))))
         (let-values (((queue seed*) (make-bag-into seed)))
           (make-game (title)
                      b
                      #f
                      #f
                      #t
-                     (cons queue seed*)
+                     (make-bag-with queue seed*)
                      0
                      0
                      level
@@ -281,34 +288,45 @@
                      1
                      0
                      0
-                     '()))))
+                     '())))))
+
+    ;; The one spawn law: a piece goes into the well only where it fits.
+    ;; Folding it in anyway would let the first lock write over settled
+    ;; cells. A fit plants the piece (and resets its lock counter — every
+    ;; spawn is a new piece's first breath); a miss in zen clears the
+    ;; stack and plants it there; a miss anywhere else is the over phase,
+    ;; announced like every other death. The boot (fresh-game) and every
+    ;; lock and hold in the rules layer come through here, so top-out has
+    ;; exactly one definition.
+    (define (spawn-into state name bag)
+      (let ((p (make-falling name (spawn-x-for name) spawn-y 0)))
+        (if (cells-fit? (game-board state)
+                        (cells-at name 0 (spawn-x-for name) spawn-y))
+            (ok (with-event (game-with state active: p bag: bag
+                                       lock-ms: 0 lock-resets: 0)
+                            (spawned name)))
+            (if (eq? (config-mode-tag (game-config state)) 'zen)
+                (ok (with-event (game-with state board: (make-board) active: p bag: bag
+                                           lock-ms: 0 lock-resets: 0)
+                                (spawned name)))
+                (ok (with-event (game-with state active: p bag: bag phase: (over)
+                                           lock-ms: 0 lock-resets: 0)
+                                (game-over)))))))
 
     ;; A game that is already falling: what the conductor boots into, and what
-    ;; the tests use to skip the title screen.
-    ;;
-    ;; The boot obeys the same spawn law `(tetris rules)`'s `spawn-into` keeps:
-    ;; a piece goes into the well only where it fits, and a board with no room
-    ;; — a full cheese well — boots as a match already lost, announced like
-    ;; every other death. Folding the piece in anyway would let the first lock
-    ;; write over settled cells.
+    ;; the tests use to skip the title screen. The boot obeys the one spawn
+    ;; law above — a full cheese well boots as a match already lost.
     (define (fresh-game . args)
       (let ((g (apply new-game args)))
         (let-values (((piece bag) (bag-next (game-bag g))))
-          (let* ((name piece)
-                 (p (make-falling name (spawn-x-for name) spawn-y 0))
-                 (fits? (cells-fit? (game-board g)
-                                    (cells-at name 0 (spawn-x-for name) spawn-y))))
-            (game-with (game-with g
-                                  phase: (if fits? (playing) (over))
-                                  active: p
-                                  bag: bag
-                                  journal: '())
-                       journal: (list (if fits?
-                                          (spawned name)
-                                          (game-over))))))))
+          (let ((s (result-unwrap-or (spawn-into (game-with g journal: '()) piece bag) g)))
+            ;; spawn-into keeps the phase it is handed (in the pipeline
+            ;; that is already `playing`); a boot hands it `title`, and a
+            ;; boot that fit is a match already falling.
+            (if (phase-over? s) s (game-with s phase: (playing)))))))
 
     ;; make-bag plumbing: the seed in, a queue plus the next seed out.
     (define (make-bag-into seed)
       (let ((st (make-bag seed)))
-        (values (bag-queue st) (cdr st)))))
+        (values (bag-queue st) (bag-seed st)))))
 )

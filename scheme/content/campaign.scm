@@ -36,7 +36,9 @@
           campaign-by-id
           campaigns
           level-key
+          level-key-legacy
           level-done?
+          level-done-at?
           mark-done
           best-for
           record-best)
@@ -157,13 +159,23 @@
     ;; vocabulary.) Progress is edge state, not match state, and never
     ;; enters the game record.
 
-    ;; A level key: campaign id + 1-based position. Stable across edits to
-    ;; the ladder's titles and goals.
-    (define (level-key campaign-id index)
+    ;; A level key: campaign id + challenge id. Naming the challenge —
+    ;; not its position — keeps checkmarks attached to their rung when
+    ;; a challenge is inserted or the ladder is reordered.
+    (define (level-key campaign-id challenge-id)
+      (format #f "~a:~a" campaign-id challenge-id))
+
+    ;; The pre-id key shape (campaign + 1-based position), still READ
+    ;; for saves written before keys named challenges.
+    (define (level-key-legacy campaign-id index)
       (format #f "~a:~a" campaign-id index))
 
     (define (level-done? done key)
       (if (assoc key done) #t #f))
+
+    (define (level-done-at? done campaign-id index challenge-id)
+      (or (level-done? done (level-key campaign-id challenge-id))
+          (level-done? done (level-key-legacy campaign-id index))))
 
     (define (mark-done done key)
       ;; Pure and idempotent: raising a stored pass is a no-op, so a frame

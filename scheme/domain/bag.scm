@@ -13,6 +13,7 @@
   (import (scheme base)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each)) (tetris geometry))
   (export make-bag
+          make-bag-with
           bag-queue
           bag-seed
           bag-next
@@ -25,9 +26,12 @@
     (define modulus 2147483647)          ; 2^31 - 1, a Lehmer-friendly prime
     (define multiplier 48271)            ; the Lehmer generator's multiplier
 
-    ;; One step of the generator.
+    ;; One step of the generator. Seed 0 is this generator's fixed
+    ;; point (0 × anything mod m is 0 — the same bag forever), so a
+    ;; zero step answers 1 and the stream joins the honest orbit.
     (define (next-seed seed)
-      (modulo (* seed multiplier) modulus))
+      (let ((next (modulo (* seed multiplier) modulus)))
+        (if (= next 0) 1 next)))
 
     ;; An integer in [0 n), from one generator step.
     (define (random-below seed n)
@@ -55,6 +59,12 @@
     (define (make-bag seed)
       (let-values (((queue seed*) (bag-refill-from '() seed)))
         (cons queue seed*)))
+
+    ;; A bag state from its two halves — the constructor for callers who
+    ;; rebuild a state (the aggregate does, at birth) without reaching
+    ;; into the pair themselves.
+    (define (make-bag-with queue seed)
+      (cons queue seed))
 
     ;; One draw: the head of the queue, and the state with the queue one
     ;; shorter — topped back up to a full bag the moment it runs low, so a

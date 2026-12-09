@@ -1,4 +1,4 @@
-"""Wave 9 TDD tests: SRFI 226/158/190/18 adoption in Scheme Tetris."""
+"""TDD tests: SRFI 226/158/190/18 adoption in Scheme Tetris."""
 
 from pathlib import Path
 
@@ -29,7 +29,7 @@ def _make_arcade_env():
         "domain/bag.scm",
         "domain/modes.scm",
         "domain/game.scm",
-        "domain/duel.scm",
+        "versus/duel.scm",
         "domain/plan.scm",
         "domain/telemetry.scm",
         "domain/director.scm",
@@ -41,10 +41,12 @@ def _make_arcade_env():
         "rules/scoring.scm",
         "policies/gravity.scm",
         "rules/pipeline.scm",
-        "presentation/view.scm",
+        "presentation/fx.scm", "presentation/view.scm",
         "conductor/effects.scm",
         "conductor/screens.scm",
         "conductor/input.scm",
+        "conductor/duel.scm",
+        "conductor/ai.scm",
         "conductor/arcade.scm",
     ]:
         load_lisp(env, SCHEME / rel)
@@ -76,6 +78,7 @@ def test_t92_srfi18_and_srfi226_available_in_tetris_env():
     env = _make_arcade_env()
     res = run(
         """
+        (import (srfi 18))
         (begin
           (define acc 0)
           (define t (make-thread (lambda ()

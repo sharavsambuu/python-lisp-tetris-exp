@@ -37,16 +37,19 @@
 (load "policies/gravity")
 (load "rules/pipeline")
 
-(load "domain/duel")
+(load "versus/duel")
 
 (load "content/campaign")
 (load "content/roster")
 (load "content/locale")
 (load "conductor/profile")
+(load "presentation/fx")
 (load "presentation/view")
 (load "conductor/effects")
 (load "conductor/screens")
 (load "conductor/input")
+(load "conductor/duel")
+(load "conductor/ai")
 (load "conductor/arcade")
 
 (load "testkit")

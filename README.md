@@ -3,17 +3,19 @@
 Scheme LISP Tetris but uses Python as runtime.
 
 Serves as a demonstration of [shs-python-scheme-dsl](https://github.com/sharavsambuu/shs-python-scheme-dsl)
-library usage — and a flex: **the entire Tetris is Scheme.** Python owns only
-the window, the clock, the pixels, and the speaker; the domain, the rules,
-the pacing, the input policy, the screens, the campaigns, and the game loop
-itself all run on the DSL.
+library usage — and a flex: **the Tetris is Scheme.** Python owns only
+the window, the clock, the pixels, and the speaker, plus one native AI
+kernel (`host/ai_kernel.py`) that implements the same placement-scoring
+contract as the Scheme planner (parity is test-pinned); the domain, the
+rules, the pacing, the input policy, the screens, the campaigns, and
+the game loop itself all run on the DSL.
 
 # Run it
 
 ```
 virtualenv -p python3 env
 source env/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
 python -m host                 # the game, windowed — title menu first
 
@@ -27,21 +29,44 @@ python -m host --headless --frames 900 --autostart --mode sprint --seed 7 --ai -
 python -m host --headless --frames 900 --autostart --mode sprint --seed 7 --ai --no-lookahead
 ```
 
+Windows (PowerShell):
+
+```
+py -m venv env
+.\env\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+.\env\Scripts\python -m host --headless --frames 900 --autostart --mode sprint --seed 7 --ai
+```
+
 Modes: `marathon` (endless), `sprint` (`target-lines`), `ultra`
-(`time-limit`), `cheese` (`cheese-rows`). The title menu walks
+(`time-limit`), `cheese` (`cheese-rows`), `survival` (a garbage row
+every eight seconds), `zen` (endless practice — a spawn that does not
+fit clears the well instead of ending the match). The title menu walks
 campaign → level ladder → play; free play picks a mode and a starting
 level. In a match: `a` toggles the AI, `d` toggles the director, `g`
-toggles the ghost, `p` pauses, `r` restarts, `esc` backs one screen.
+toggles the ghost, `p` pauses, `r` restarts, `esc` backs one screen;
+`q` quits from the title and result screens.
 
 # The seam
 
-`host/pygame_host.py` publishes exactly nineteen primitives through the DSL's
-declared `install_primitives` seam — painters (`draw-rect!`, `draw-text!`,
+`host/pygame_host.py` publishes the primitives in `PygameHost.primitives()`
+through the DSL's declared `install_primitives` seam (a fence test pins the
+set against the fake host) — painters (`draw-rect!`, `draw-text!`,
 `tint!`, …), the clock (`tick!`), the event pump (`poll-events!`), the boot
 config (`boot-config`), the profile (`read-profile`, `write-profile!`), the
 speaker (`sfx!`), and the teardown. Nothing is
 discovered at runtime; a reviewer reads one list and sees every name Python
 offers.
+
+One primitive is not a painter: `host-best-placement` is the native AI
+kernel. The decision, recorded: the kernel is the production fast path
+(instant plans); the frame-budgeted Scheme coroutine search remains as
+the fallback when no kernel is installed and as the planner the test
+suites exercise (the fake host deliberately does not define the kernel
+primitive). Both implement the same scoring contract — wells, hold
+gate, joint/leaf prices — pinned by a parity test; the kernel takes the
+conductor's budget as a lookahead candidate cap, the search spends it
+as frames.
 
 Everything else is Scheme, in `scheme/`:
 
@@ -52,7 +77,7 @@ scheme/
 │   ├── geometry.scm          (tetris geometry) — shapes; rotations are generated
 │   ├── board.scm             (tetris board)    — an immutable grid, fold-cleared
 │   ├── bag.scm               (tetris bag)      — the 7-bag as a pure value
-│   ├── modes.scm             (tetris modes)    — the four ways to play, as data
+│   ├── modes.scm             (tetris modes)    — the six ways to play, as data
 │   ├── game.scm              (tetris game)     — the aggregate + phase/event ADTs
 │   ├── plan.scm              (tetris plan)     — the AI's profile arithmetic
 │   ├── telemetry.scm         (tetris telemetry) — the match's vital signs, as probes
@@ -62,13 +87,20 @@ scheme/
 │   ├── kicks.scm             (tetris kicks)    — SRS wall-kick tables
 │   ├── scoring.scm           (tetris scoring)  — awards, combo, back-to-back
 │   └── pipeline.scm          (tetris rules)    — the Kleisli transition layer
+├── versus/duel.scm           (tetris duel)     — two matches, one fight (above rules)
 ├── content/campaign.scm      (tetris campaign) — challenges, ladders, progress
-├── policies/gravity.scm      (tetris gravity)  — pacing curves, DAS knobs
+├── content/roster.scm        (tetris roster)   — the personas, as content
+├── content/locale.scm        (tetris locale)   — every player string, as data
+├── policies/gravity.scm      (tetris gravity)  — pacing curves
+├── presentation/fx.scm       the effects rail: flash and shake (edge)
 ├── presentation/view.scm     the painter (edge module)
 ├── conductor/effects.scm     the effects rail: speaker policy, screen awards (edge)
 ├── conductor/screens.scm     the menu values, the screens, the menu input (edge)
 ├── conductor/input.scm       the key dispatch: events, keys, repeats (edge)
-├── conductor/arcade.scm      the conductor: session state, match lifecycle, AI, loop (edge)
+├── conductor/profile.scm     the session memory: load, settle, save (edge)
+├── conductor/duel.scm        the duel conductor: the fight, the leash (edge)
+├── conductor/ai.scm          the AI: budgeted search, steering, hold (edge)
+├── conductor/arcade.scm      the conductor: session state, lifecycle, loop (edge)
 └── main.scm                  loads contexts in order, runs (arcade-main)
 ```
 
@@ -78,8 +110,9 @@ scheme/
   export list — a closed scope that *cannot* see the host, which is what makes
   the purity fence enforceable (a test checks it). The edge layers (view,
   conductor) are deliberately prelude-style modules, because they speak to the
-  host by nature. Dependency direction: conductor → view/rules/content →
-  domain; the domain imports nobody.
+  host by nature. Dependency direction: conductor → view/versus/rules/content →
+  domain; the domain imports nobody, and versus sits above rules (the duel
+  imports the pipeline).
 - **Typed control flow.** `phase`, `event`, `refusal`, `command`, and `mode`
   are closed variants declared with `define-variant`; every dispatch is a
   `variant-match` with no silent arm. Forgetting a case is a named error that
@@ -116,13 +149,17 @@ scheme/
     translation lookup table.
   - **SRFI 152** — `string-join` formats valid-option error hints in
     `modes.scm` and `campaign.scm`.
+  - **SRFI 158 + 190** — generators/coroutines: the AI search is a
+    resumable coroutine (`define-coroutine-generator`) that yields its
+    per-frame budget slice and resumes next frame, so a 160-placement
+    lookahead never stalls a frame.
   - **SRFI 197** — `chain` spells the view's one-shot pipelines (`centered-x`);
     the per-cell pixel math is plain arithmetic, because a `chain` step pays
     its expansion on every call (§12.5's scar).
   - **SRFI 241** — `match` with string and integer constant patterns reads
     the keymap and the award table as the tables they are (note the `,_`
     wildcard: bare symbols are constants in this SRFI).
-- **Host seam tooling (`shslisp 0.2.3`).** `host.pygame_host:install` plugs
+- **Host seam tooling (`shslisp 0.3.0`).** `host.pygame_host:install` plugs
   into `python -m shslisp --plugin host.pygame_host:install` for headless
   REPLs and scripts; `main()` prints multi-frame Scheme tracebacks via
   `LispError.format_traceback()`; and `profile_scheme()` wraps
@@ -140,10 +177,12 @@ scheme/
 # Tests
 
 ```
-python -m pytest tests/ -q
+python -m pytest tests/ -m "not slow" -q   # the fast loop
+python -m pytest tests/ -q                 # everything, slow suites included
 ```
 
 The tests are Scheme: `tests/scm/` holds the suites (the pure domain, whole
+matches played by the planner against itself with no host at all, whole
 match playthroughs against a fake host implemented in Scheme, screen behavior
 asserted against a draw-call log, the shell's whole transition table), and
 `tests/scm/run-all.scm` orchestrates them all under one interpreter. Python

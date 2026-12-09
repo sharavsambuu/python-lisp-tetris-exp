@@ -69,10 +69,15 @@
     ;; is a player with room to spare, so the pace drops below 1 and the
     ;; well falls faster; pressure ABOVE it buys relief.
     (define (director-pace d pressure)
-      (if (<= (abs (- pressure (director-target d))) (director-band d))
-          1
-          (pace-clamp d (- 1 (* (director-gain d)
-                                (- (director-target d) pressure))))))
+      (let* ((error (- (director-target d) pressure))
+             (excess (- (abs error) (director-band d))))
+        (if (<= excess 0)
+            1
+            ;; Only the error PAST the band moves the pace, so the pace
+            ;; is continuous at the edge (1 inside, 1 at the boundary)
+            ;; instead of jumping by gain*band the moment it steps out.
+            (pace-clamp d (- 1 (* (director-gain d)
+                                  (if (> error 0) excess (- excess))))))))
 
     ;; ---------------------------------------------------------------- ;;
     ;;  The duel's leash — the closeness homeostat                        ;;
@@ -155,7 +160,11 @@
     ;; pace is how fast its well falls. Both bend, neither breaks —
     ;; and both bend the AI only.
     (define (leash-pace l throttle)
-      (+ 1 (* (leash-pace-gain l) (- throttle 1)))))
+      ;; Sign matters: throttle above 1 means the AI is BEHIND and earns
+      ;; a bigger budget — its well should fall FASTER, and pace above 1
+      ;; lengthens the gravity interval (tetris gravity's paced-interval),
+      ;; so the pace actuator bends the other way from the throttle.
+      (- 1 (* (leash-pace-gain l) (- throttle 1)))))
 
 
 

@@ -28,15 +28,16 @@ piece, so by chapter 12 you will have written a second, smaller game in the
 same style, and the techniques will be things you have *done*, not things you
 have *read*.
 
-## 1.1 The seam is a list of nineteen names
+## 1.1 The seam is a list of names
 
 The entire surface Python offers the game is declared in one place
 (`host/pygame_host.py`):
 
 ```python
-#: The seam: the ONLY names the game may call. Sixteen — painters, the clock,
-#: the pump, the speaker, the boot config. Nothing is discovered at runtime;
-#: a reviewer reads this list and sees every door between the two worlds.
+#: The seam: the ONLY names the game may call — painters, the clock,
+#: the pump, the speaker, the boot config, the profile, the kernel.
+#: Nothing is discovered at runtime; a reviewer reads this list and
+#: sees every door between the two worlds.
 def install_primitives(env, host):
     for name, fn in [...]:
         env.define(intern(name), Primitive(name, fn))
@@ -46,16 +47,18 @@ The names, grouped by what they own:
 
 | Group | Primitives |
 |---|---|
-| paint | `open-window!`, `clear-screen!`, `draw-rect!`, `draw-frame!`, `draw-text!`, `present!`, `tint!` |
+| paint | `open-window!`, `clear-screen!`, `draw-rect!`, `draw-rects!`, `draw-frame!`, `draw-text!`, `present!`, `tint!` |
 | measure | `text-width` |
 | time | `tick!` |
-| input | `poll-events!`, `quit-requested?`, `held?` |
+| input | `poll-events!`, `quit-requested?` |
 | sound | `sfx!` |
-| boot/teardown | `boot-config`, `autostart?`, `quit!` |
+| boot/teardown | `boot-config`, `quit!` |
+| profile | `read-profile`, `write-profile!` |
+| kernel | `host-best-placement` |
 
 ### One primitive, from both sides
 
-It is worth seeing one primitive end to end, because every one of the nineteen
+It is worth seeing one primitive end to end, because every one of them
 follows the same shape. On the Python side, a method on the host object:
 
 ```python
@@ -72,12 +75,13 @@ On the Scheme side, an ordinary call:
 No marshalling layer, no IDL, no code generation. The DSL's `Primitive`
 wrapper takes the Python callable and makes it a Scheme procedure; arguments
 cross as native values (strings, numbers, lists, the DSL's keyword objects).
-That simplicity is *why* the seam stayed at sixteen names for the whole first
-arc — adding a seventeenth is a method plus one line in the list, so there is
-no economy-of-scale pressure to build a kitchen-sink primitive like
-`draw-ui!` that smuggles decisions across the boundary. When the game finally
-grew a memory, two names earned their place (chapter 20) — and the list, not
-a convention, is what made the growth reviewable.
+That simplicity is *why* the seam stayed small — eighteen names at the end
+of the arc, each one argued for. Adding a nineteenth is a method plus one
+line in the list, so there is no economy-of-scale pressure to build a
+kitchen-sink primitive like `draw-ui!` that smuggles decisions across the
+boundary. When the game finally grew a memory, two names earned their place
+(chapter 20) — and the list, not a convention, is what made the growth
+reviewable.
 
 The same symmetry applies to *data*. The boot config crosses as an alist the
 Scheme side can `assq`:
@@ -218,7 +222,7 @@ draw a rectangle; it has no idea a rectangle might be a Tetris cell.
    yours that calls `(open-window! ...)` and `(draw-rect! ...)`. That colored
    rectangle is your Breakout paddle — everything you add later hangs off
    this boot.
-1. Add a seventeenth primitive `window-title!` that renames the window. Touch
+1. Add a nineteenth primitive `window-title!` that renames the window. Touch
    exactly three places: the host's implementation, the seam list, and this
    tutorial's table.
 2. Move `(load "policies/gravity")` above `(load "rules/commands")` and explain

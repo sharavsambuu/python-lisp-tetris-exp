@@ -24,15 +24,17 @@ collects the debt: the entire game runs headless in pure Scheme, against a
 
 ## 9.1 The host, as data
 
-`tests/scm/fake-host.scm` defines all nineteen host primitives in Scheme,
+`tests/scm/fake-host.scm` defines all the host primitives but one
+(`host-best-placement`, by design — see the file head) in Scheme,
 shadowing the Python ones the pytest harness installed:
 
 ```scheme
 ;;; tests/scm/fake-host.scm — the host, as data.
 ;;;
 ;;; The edge modules (presentation/view, the conductor files) speak to
-;;; nineteen host primitives. This file DEFINES ALL NINETEEN in Scheme, shadowing the
-;;; Python ones the pytest harness installed, so the whole arcade loop runs
+;;; the host primitives. This file DEFINES THEM ALL in Scheme, shadowing the
+;;; Python ones the pytest harness installed — with one deliberate
+;;; exception: `host-best-placement` is NOT defined here.
 ;;; in pure Scheme: no pygame, no SDL dummy driver, no seam. Every painter
 ;;; call is recorded in `*host-log*`, so UI behavior is asserted against a
 ;;; draw-call log instead of pixels — a layout tweak moves log entries, not
@@ -237,12 +239,13 @@ until top-out — no steering, a fat clock, gravity fills the well).
 
 ## 9.6 Choosing the level
 
-With five suites in the drawer, the question is which one a new test
+With six suites in the drawer, the question is which one a new test
 belongs in. The answer is the *level* of the claim:
 
 | The claim is about… | The suite | Asserts against |
 |---|---|---|
 | a pure function, invariant, or refusal | `domain-tests.scm` | values, directly |
+| a whole-match simulation with no host (self-play, a style sweep) | `self-play-tests.scm` | duel outcomes, totals |
 | behavior a player would feel (DAS rhythm, a scoring chain, a won ladder) | `gameplay-tests.scm` | match state, phases, the sfx log |
 | what a screen paints and whether it fits | `ui-tests.scm` | the draw-call log |
 | which key goes to which screen | `shell-tests.scm` | `*screen*` and the phase after every key |
@@ -313,8 +316,8 @@ def test_gameplay_behavior():
 
 The harness's job is minimal — build an environment with the search paths,
 load the file, and let `tk-report!`'s raise be the pass/fail. It installs
-*nothing*: the fake host defines all nineteen primitives in Scheme, so the
-suites never see a Python-installed name. The *content* of testing lives in
+*nothing*: the fake host defines all the primitives but the kernel in
+Scheme, so the suites never see a Python-installed name. The *content* of testing lives in
 Scheme, next to the code it tests. Keep it that way: a test suite split
 across two languages ages badly unless the Python side is dumb glue.
 
@@ -341,9 +344,9 @@ def _load(name, extra_paths=(), budget=DEFAULT_BUDGET):
     assert env is not None
 ```
 
-The budget line deserves its own comment (it has one in the file): the domain
-tests steer a whole sprint match through the one-ply planner — hundreds of
-thousands of interpreter steps in one top-level form. The interpreter's
+The budget line deserves its own comment (it has one in the file): the
+self-play tests steer whole matches through the one-ply planner — a duel is
+about 35 million interpreter steps in one top-level form. The interpreter's
 default 5M-step budget is a *per-frame hang detector* in production (the
 host's `tick!` resets the counter each frame — chapter 10 §10.4); a test that
 *is* a long computation in one form asks for more. The number lives in the
@@ -355,13 +358,13 @@ The suites that play whole matches or boot real subprocesses carry a `slow`
 marker (registered in `pytest.ini`), so the iteration loop stays fast:
 
 ```
-python -m pytest tests/ -m "not slow" -q     # seconds, not minutes
+python -m pytest tests/ -m "not slow" -q     # about a minute
 python -m pytest tests/ -q                   # the CI door: everything
 ```
 
 And the glue is thinner than it looks, because the suites can run *without*
 pytest at all. `tests/scm/run-all.scm` is a Scheme-side orchestrator: one
-interpreter, all four suites, each wrapped in a `guard` with a tally and an
+interpreter, all five suites, each wrapped in a `guard` with a tally and an
 honest exit code —
 
 ```

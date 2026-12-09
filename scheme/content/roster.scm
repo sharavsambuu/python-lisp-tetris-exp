@@ -52,7 +52,7 @@
       (mk-persona id name title weights speed band))
 
     ;; The first roster. The weight vector is (cleared holes bumpiness
-    ;; wells attack) — the planner's five dials, in its own order.
+    ;; wells attack roof) — the planner's six dials, in its own order.
     (define roster
       (list
        ;; Waits, buries nothing, forgives nothing — a fortress that hopes

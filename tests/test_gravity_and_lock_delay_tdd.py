@@ -1,4 +1,4 @@
-"""Wave 5 TDD tests: smoother gravity curve and 500ms lock delay."""
+"""TDD tests: smoother gravity curve and 500ms lock delay."""
 
 from pathlib import Path
 

@@ -11,13 +11,13 @@ import pytest
 import shslisp.evaluator
 from shslisp import load_lisp, make_env, run
 
-# The domain tests steer a whole sprint match through the one-ply planner —
-# hundreds of thousands of interpreter steps in one top-level form. In
-# production the step budget is a PER-FRAME hang detector (the host's
-# `tick!` resets the counter each frame); a test that *is* a long
-# computation in one form asks for more. `_load` raises the budget per
-# suite, and the autouse fixture below restores it afterwards, so one
-# suite's ceiling can never leak into another's.
+# The self-play tests steer whole matches through the one-ply planner — a
+# duel is ~35M interpreter steps in one top-level form. In production the
+# step budget is a PER-FRAME hang detector (the host's `tick!` resets the
+# counter each frame); a test that *is* a long computation in one form asks
+# for more. `_load` raises the budget per suite, and the autouse fixture
+# below restores it afterwards, so one suite's ceiling can never leak into
+# another's.
 DEFAULT_BUDGET = 50_000_000
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,10 +47,24 @@ def _load(name, extra_paths=(), budget=DEFAULT_BUDGET):
 
 
 def test_pure_domain():
-    # A self-play duel (two planners, one fight, one exchange per round)
-    # costs ~35M steps measured; the determinism check runs two in one
-    # form. 150M gives the suite ~2x headroom over its hungriest form.
-    _load("domain-tests.scm", budget=150_000_000)
+    """The pure checks: values, invariants, and refusals — no match is played.
+
+    The whole-match simulations (self-play, the persona sweep) live in
+    ``self-play-tests.scm``: one planner-driven duel is ~35M interpreter
+    steps, so it belongs to the slow loop while this suite stays fast.
+    """
+    _load("domain-tests.scm")
+
+
+@pytest.mark.slow
+def test_self_play_matches():
+    """Whole matches through the pure planner: no conductor, no host.
+
+    A self-play duel costs ~35M steps measured; the determinism check runs
+    two in one form, and each persona's meeting is its own form. 150M gives
+    the suite ~2x headroom over its hungriest form.
+    """
+    _load("self-play-tests.scm", budget=150_000_000)
 
 
 @pytest.mark.slow
@@ -89,30 +103,40 @@ def test_run_all_orchestrates_every_suite():
     _load("run-all.scm", extra_paths=[TESTS], budget=500_000_000)
 
 
-def test_domain_modules_are_pure_r7rs_libraries():
-    """The domain imports no host name: its libraries are closed scopes.
+def test_host_free_modules_name_no_host_primitive():
+    """The pure libraries name no host primitive and respect layers.
 
-    A cheap architectural fence: the pure contexts import only (scheme
-    base), the SRFIs, each other, and (tetris result) — never a painter or a
-    speaker. If someone wires the host into the domain, this goes red.
+    A cheap architectural fence, generated from the tree so a new pure
+    file cannot escape it by omission: every ``.scm`` under the pure
+    directories (core, domain, rules, content, policies, versus) must
+    be *host-free* — it may import only (scheme base), the SRFIs, each
+    other, and (tetris result), never a painter or a speaker. (Pure
+    means host-free, not stateless: content/locale keeps a cache.)
+    Layering is fenced the same way: nothing under domain/ imports
+    (tetris rules) — the duel lives in versus/ for exactly that reason.
+    If someone wires the host into the domain, this goes red.
     """
-    forbidden = ("draw-rect", "draw-rects", "draw-frame", "draw-text", "clear-screen",
-                 "sfx!", "open-window!", "tick!", "poll-events!",
-                 "present!", "held?", "quit!", "tint!", "boot-config",
-                 "read-profile", "write-profile!")
-    pure = [
-        "domain/geometry.scm", "domain/board.scm", "domain/bag.scm",
-        "domain/modes.scm", "domain/game.scm", "domain/plan.scm",
-        "domain/telemetry.scm", "domain/director.scm", "domain/duel.scm",
-        "rules/commands.scm", "rules/kicks.scm",
-        "rules/scoring.scm", "policies/gravity.scm", "rules/pipeline.scm",
-        "core/rop.scm", "content/campaign.scm", "content/locale.scm",
-        "content/roster.scm",
-    ]
-    for rel in pure:
-        text = (SCHEME / rel).read_text()
+    import re
+
+    forbidden = (
+        "open-window!", "clear-screen!", "draw-rect!", "draw-rects!",
+        "draw-frame!", "draw-text!", "text-width", "present!", "tint!",
+        "tick!", "poll-events!", "quit-requested?", "sfx!", "quit!",
+        "boot-config", "host-best-placement", "read-profile",
+        "write-profile!", "held?", "autostart?",
+    )
+    pure_dirs = ["core", "domain", "rules", "content", "policies", "versus"]
+    files = sorted(p for d in pure_dirs for p in (SCHEME / d).glob("*.scm"))
+    assert files, "the fence found no pure modules — the tree moved"
+    for path in files:
+        rel = path.relative_to(SCHEME)
+        text = path.read_text(encoding="utf-8")
         for word in forbidden:
-            assert word not in text, f"{rel} names the host: {word}"
+            pattern = r"(?<![\w-])" + re.escape(word) + r"(?![\w-])"
+            assert not re.search(pattern, text), f"{rel} names the host: {word}"
+        if rel.parts[0] == "domain":
+            assert "(tetris rules)" not in text, \
+                f"{rel} imports rules — domain sits below rules (versus/ is above)"
 
 
 @pytest.mark.slow

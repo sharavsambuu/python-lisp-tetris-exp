@@ -8,7 +8,7 @@ one the game actually relies on.
 
 ## How the series teaches
 
-The chapters form one arc, in seven parts. Each chapter opens with
+The chapters form one arc, in eight parts. Each chapter opens with
 **where you are** and **what you will be able to do**, and closes with a
 **checkpoint** — a one-line self-test. Read them in order the first time;
 after that, each stands alone as a reference.
@@ -26,7 +26,7 @@ smaller game in this style, and every technique will be something you have
 
 | # | Chapter | You learn |
 |---|---------|-----------|
-| 1 | [A language inside a language](01-the-seam.md) | The host/script seam, embedded runtimes, why the boundary is a list of 16 names |
+| 1 | [A language inside a language](01-the-seam.md) | The host/script seam, embedded runtimes, why the boundary is a closed list of names |
 | 2 | [Closed vocabularies](02-closed-vocabularies.md) | `define-variant` / `variant-match` — enums that fail loudly |
 | 3 | [The railway](03-the-railway.md) | A Result monad from scratch, Kleisli composition, refusals as data |
 | 4 | [Conditions](04-conditions.md) | `raise`/`guard` with named irritants; refusals vs conditions vs errors |
@@ -52,7 +52,7 @@ smaller game in this style, and every technique will be something you have
 | # | Chapter | You learn |
 |---|---------|-----------|
 | 11 | [Bounded contexts](11-bounded-contexts.md) | DDD with `define-library`: closed scopes, the dependency DAG, the purity fence |
-| 12 | [The SRFIs](12-the-srfis.md) | SRFI 1/26/28/64/88/89/125/152/197/241 — where each earns its keep, and the judgment calls |
+| 12 | [The SRFIs](12-the-srfis.md) | SRFI 1/26/28/64/88/89/125/152/158/190/197/241 — where each earns its keep, and the judgment calls |
 | 13 | [Hot paths](13-hot-paths.md) | The three slowdown traps of a tree-walking interpreter, worst-case harnesses, benchmark guards with justified bounds |
 
 ### Part V — The feel (making it fun, and keeping it honest)
@@ -105,6 +105,7 @@ smaller game in this style, and every technique will be something you have
 | **SRFI 89** (`define*` gives the difficulty surface its knobs) | [12](12-the-srfis.md) (§12.4), [5](05-state-as-a-value.md) |
 | **SRFI 125** (`make-hash-table` for O(1) locale lookup) | [12](12-the-srfis.md) (§12.7) |
 | **SRFI 152** (`string-join` for valid-option error hints) | [4](04-conditions.md), [12](12-the-srfis.md) (§12.7) |
+| **SRFI 158 + 190** (generators/coroutines — the budgeted search) | [12](12-the-srfis.md) (§12.7), [8](08-the-planner.md) |
 | **SRFI 197** (`chain` shapes the pixel pipelines) | [12](12-the-srfis.md) (§12.5), [7](07-the-edge.md), [13](13-hot-paths.md) (§13.2 — where it does *not* belong) |
 | **SRFI 241** (`match` reads the keymap and award tables) | [12](12-the-srfis.md) (§12.6), [2](02-closed-vocabularies.md) |
 
@@ -113,7 +114,7 @@ smaller game in this style, and every technique will be something you have
 ```
 virtualenv -p python3 env
 source env/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
 python -m host                 # the game, windowed
 python -m host --headless --frames 900 --autostart --mode sprint --seed 7 --ai
@@ -122,9 +123,10 @@ python -m pytest tests/ -q     # the whole suite, headless
 
 ## The one-paragraph map
 
-`host/pygame_host.py` publishes exactly nineteen primitives through the DSL's
-declared `install_primitives` seam — painters, the clock, the event pump, the
-speaker, the boot config, the profile document. Everything else is Scheme in `scheme/`, loaded in
+`host/pygame_host.py` publishes the primitives in `PygameHost.primitives()`
+through the DSL's declared `install_primitives` seam — painters, the clock,
+the event pump, the speaker, the boot config, the profile document, and the
+AI kernel. Everything else is Scheme in `scheme/`, loaded in
 dependency order by `main.scm`:
 
 ```
@@ -134,22 +136,31 @@ scheme/
 │   ├── geometry.scm          (tetris geometry) — shapes; rotations are generated
 │   ├── board.scm             (tetris board)    — an immutable grid, fold-cleared
 │   ├── bag.scm               (tetris bag)      — the 7-bag as a pure value
-│   ├── modes.scm             (tetris modes)    — the four ways to play, as data
+│   ├── modes.scm             (tetris modes)    — the six ways to play, as data
 │   ├── game.scm              (tetris game)     — the aggregate + phase/event ADTs
-│   └── plan.scm              (tetris plan)     — the AI's profile arithmetic
+│   ├── plan.scm              (tetris plan)     — the AI's profile arithmetic
+│   ├── telemetry.scm         (tetris telemetry)— pressure probes for the director
+│   └── director.scm          (tetris director) — pace from pressure (pure core)
 ├── rules/
 │   ├── commands.scm          (tetris commands) — the closed command set + keymap
 │   ├── kicks.scm             (tetris kicks)    — SRS wall-kick tables
 │   ├── scoring.scm           (tetris scoring)  — awards, combo, back-to-back
 │   └── pipeline.scm          (tetris rules)    — the Kleisli transition layer
+├── versus/duel.scm           (tetris duel)     — two matches, one fight (above rules)
 ├── content/campaign.scm      (tetris campaign) — challenges, ladders, progress
+├── content/roster.scm        (tetris roster)   — the personas, as content
+├── content/locale.scm        (tetris locale)   — every player string, as data
 ├── policies/gravity.scm      (tetris gravity)  — pacing curves
+├── presentation/fx.scm       the effects rail: flash and shake (edge)
 ├── presentation/view.scm     the painter (edge module)
 ├── conductor/
 │   ├── effects.scm           the effects rail: speaker policy, screen awards (edge)
 │   ├── screens.scm           the menu values, the screens, the menu input (edge)
 │   ├── input.scm             the key dispatch: events, keys, repeats (edge)
-│   └── arcade.scm            the conductor: session state, match lifecycle, AI, loop (edge)
+│   ├── profile.scm           the session memory: load, settle, save (edge)
+│   ├── duel.scm              the duel conductor: the fight, the leash (edge)
+│   ├── ai.scm                the AI: budgeted search, steering, hold (edge)
+│   └── arcade.scm            the conductor: session state, match lifecycle, loop (edge)
 └── main.scm                  loads contexts in order, runs (arcade-main)
 ```
 

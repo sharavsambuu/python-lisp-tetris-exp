@@ -92,6 +92,22 @@ def screen(env):
     return run("*screen*", env)
 
 
+def title_goto(env, row):
+    """Walk the title cursor to the row whose value is `row`.
+
+    The menus are values: `(car (menu-selected *menu*))` answers the door
+    ('campaign, 'versus, 'free-play, 'language, 'quit), so a test names the
+    row it wants instead of counting downs — a new campaign row is a new
+    row, not a broken traversal.
+    """
+    for _ in range(int(run("(menu-count *menu*)", env))):
+        if str(run("(car (menu-selected *menu*))", env)) == row:
+            return
+        press(env, "down")
+        step(env)
+    raise AssertionError(f"title row {row!r} not found")
+
+
 def phase(env):
     return str(run("(game-phase *st*)", env))
 
@@ -126,7 +142,8 @@ def test_title_opens_the_campaign_ladder(env):
 
 
 def test_title_opens_free_play_then_mode_then_level(env):
-    pump(env, ["down", "down", "return"])   # the ladder, Versus, Free play
+    title_goto(env, "free-play")
+    pump(env, ["return"])
     assert screen(env) == "mode", "Free play did not open the mode list"
     pump(env, ["return"])
 
@@ -143,14 +160,16 @@ def test_escape_from_campaign_returns_to_title(env):
 
 
 def test_escape_from_mode_returns_to_title(env):
-    pump(env, ["down", "down", "return"])
+    title_goto(env, "free-play")
+    pump(env, ["return"])
     assert screen(env) == "mode"
     pump(env, ["escape"])
     assert screen(env) == "title", "ESC on the mode screen did not go back"
 
 
 def test_escape_from_level_returns_to_title(env):
-    pump(env, ["down", "down", "return", "return"])
+    title_goto(env, "free-play")
+    pump(env, ["return", "return"])
     assert screen(env) == "level"
     pump(env, ["escape"])
     assert screen(env) == "title", "ESC on the level picker did not go back"
@@ -264,12 +283,14 @@ def test_shell_survives_a_full_session_round_trip(env):
     A stale menu value (or a conductor that forgot to rebuild the title
     screen) would show up here as a dead second visit.
     """
-    pump(env, ["down", "down", "return", "return", "return"])   # free play, marathon, level 1
+    title_goto(env, "free-play")
+    pump(env, ["return", "return", "return"])   # marathon, level 1
     assert screen(env) == "play"
     play_until_over(env)
     pump(env, ["escape"])
     assert screen(env) == "title", "ESC after game over did not reach the title"
-    pump(env, ["down", "down", "return"])               # free play again
+    title_goto(env, "free-play")                # free play again
+    pump(env, ["return"])
     assert screen(env) == "mode", "the mode screen did not reopen after a session"
     pump(env, ["return"])                               # marathon
     assert screen(env) == "level", "the level picker did not reopen after a session"

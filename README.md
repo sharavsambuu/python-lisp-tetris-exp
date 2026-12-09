@@ -41,11 +41,12 @@ pip install -r requirements-dev.txt
 Modes: `marathon` (endless), `sprint` (`target-lines`), `ultra`
 (`time-limit`), `cheese` (`cheese-rows`), `survival` (a garbage row
 every eight seconds), `zen` (endless practice — a spawn that does not
-fit clears the well instead of ending the match). The title menu walks
-campaign → level ladder → play; free play picks a mode and a starting
-level. In a match: `a` toggles the AI, `d` toggles the director, `g`
-toggles the ghost, `p` pauses, `r` restarts, `esc` backs one screen;
-`q` quits from the title and result screens.
+fit clears the well instead of ending the match). The title menu groups
+the campaigns (each a ladder) at the top, then versus, free play and the
+language setting; a campaign walks its level ladder → play, and free play
+picks a mode and a starting level. In a match: `a` toggles the AI, `d`
+toggles the director, `g` toggles the ghost, `p` pauses, `r` restarts,
+`esc` backs one screen; `q` quits from the title and result screens.
 
 # The seam
 

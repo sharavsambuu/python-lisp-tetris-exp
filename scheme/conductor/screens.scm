@@ -131,10 +131,13 @@
       (tr-or (string->symbol (string-append "mode-" (symbol->string m)))
              (symbol->string m)))
 
-    ;; The title: the campaigns, free play, the language setting, and the
-    ;; door out. The label decoration is a level count, read from the
-    ;; content; the language row's label re-reads the live locale, so the
-    ;; menu itself speaks the language it is about to switch to.
+    ;; The title: the campaigns, then versus, free play, the language
+    ;; setting, and the door out. The campaigns are ONE group at the top —
+    ;; a ladder appended after QUIT reads as part of the exit (the two
+    ;; extra campaigns did, once). The label decoration is a level count,
+    ;; read from the content; the language row's label re-reads the live
+    ;; locale, so the menu itself speaks the language it is about to
+    ;; switch to.
     (define (title-menu)
       (let* ((cs (campaigns))
              (camp-row (lambda (c)
@@ -148,15 +151,14 @@
                                (cons 'campaign c)))))
         (make-menu
          (append
-          (if (null? cs) '() (list (camp-row (car cs))))
+          (map camp-row cs)
           (list (list (tr 'menu-versus) '(versus))
                 (list (tr 'menu-free-play) '(free-play))
                 (list (string-append (tr 'menu-language)
                                      ": "
                                      (locale-label (current-locale)))
                       '(language))
-                (list (tr 'menu-quit) '(quit)))
-          (if (null? cs) '() (map camp-row (cdr cs)))))))
+                (list (tr 'menu-quit) '(quit)))))))
 
     ;; The campaign ladder: each rung shows its title, and a checkmark when
     ;; this session has already won it.

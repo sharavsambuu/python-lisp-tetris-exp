@@ -77,6 +77,16 @@
   (open-window! window-width window-height "test")
   (boot!))
 
+;; Walk the title cursor to the row that answers `row` — the value's tag:
+;; 'campaign, 'versus, 'free-play, 'language, or 'quit. A test names the
+;; door it wants instead of counting downs, so a new campaign row cannot
+;; silently re-point a traversal at the wrong screen.
+(define (title-goto! row)
+  (let loop ((n 0))
+    (cond ((eq? (car (menu-selected *menu*)) row) #t)
+          ((>= n (menu-count *menu*)) (error "title row not found" row))
+          (else (host-tap! "down") (loop (+ n 1))))))
+
 ;; The DSL has string-contains? but no prefix test; the cursor check wants
 ;; one, so here it is — the honest way, character by character.
 (define (string-prefix? pre s)
@@ -115,6 +125,14 @@
 (tk-assert "free play is on the menu"
            (any (lambda (s) (string-contains? s "Free play")) (host-text-strings)))
 
+;; The campaigns are one group at the top: every campaign row, then versus,
+;; free play, language, quit. A ladder after QUIT reads as part of the exit
+;; (Dig Master and Speed Demon once sat there).
+(tk-assert "the title groups the campaigns before the fixed rows"
+           (equal? (map (lambda (e) (car (cadr e))) (menu-entries *menu*))
+                   (append (map (lambda (c) 'campaign) (campaigns))
+                           '(versus free-play language quit))))
+
 ;; The cursor marks exactly one entry, and it is the first.
 (tk-check "exactly one cursor line"
           (length (filter (lambda (s) (string-prefix? ">" s)) (host-text-strings))) 1)
@@ -123,16 +141,12 @@
 (tk-assert "every painter call fits the window"
            (every host-fits-window? *host-log*))
 
-;; The language setting: two downs from the top land on LANGUAGE; RETURN
-;; cycles to Mongolian and the next repaint speaks it. A second RETURN
-;; cycles back — the setting is a two-way door. A fresh boot afterwards
-;; puts the cursor back where the later sections expect it.
-;; The title's rows: the ladder, VERSUS, free play, language, quit — the
-;; language row is two downs past the ladder now.
-(host-type! "down")
-(host-type! "down")
-(host-type! "down")
-(host-type! "return")
+;; The language setting: the cursor walks to LANGUAGE; RETURN cycles to
+;; Mongolian and the next repaint speaks it. A second RETURN cycles back —
+;; the setting is a two-way door. A fresh boot afterwards puts the cursor
+;; back where the later sections expect it.
+(title-goto! 'language)
+(host-tap! "return")
 (draw-screen!)
 (tk-assert "the menu speaks Mongolian after the toggle"
            (any (lambda (s) (string-contains? s "Монгол")) (host-text-strings)))
@@ -148,10 +162,8 @@
 (tk-assert "the mongolian HUD's painter calls fit"
            (every host-fits-window? *host-log*))
 (boot-fresh!)
-(host-type! "down")
-(host-type! "down")
-(host-type! "down")
-(host-type! "return")
+(title-goto! 'language)
+(host-tap! "return")
 (draw-screen!)
 (tk-assert "a second toggle answers English"
            (any (lambda (s) (string-contains? s "English")) (host-text-strings)))
@@ -486,9 +498,8 @@
 (host-type! "escape")
 (host-type! "escape")
 (tk-check "two escapes land on the title" (screen) 'title)
-(host-type! "down")                   ; the ladder, Versus, then Free play
-(host-type! "down")
-(host-type! "return")
+(title-goto! 'free-play)
+(host-tap! "return")
 (tk-check "free play opens the mode list" (screen) 'mode)
 (tk-assert "the mode list names the ways to play"
            (every (lambda (name)

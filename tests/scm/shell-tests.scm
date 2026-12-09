@@ -98,6 +98,16 @@
   (boot-fresh!)
   (start-match! mode-name options 'free #f #f #f))
 
+;; Walk the title cursor to the row that answers `row` — the value's tag:
+;; 'campaign, 'versus, 'free-play, 'language, or 'quit. A test names the
+;; door it wants instead of counting downs, so a new campaign row cannot
+;; silently re-point a traversal at the wrong screen.
+(define (title-goto! row)
+  (let loop ((n 0))
+    (cond ((eq? (car (menu-selected *menu*)) row) #t)
+          ((>= n (menu-count *menu*)) (error "title row not found" row))
+          (else (host-tap! "down") (loop (+ n 1))))))
+
 ;; Slam pieces into the spawn column until top-out: no steering, a fat
 ;; clock so gravity drops a row a frame. The clamp caps the repeat pump's
 ;; share; gravity gets the honest (clamped) dt, and the well fills.
@@ -125,7 +135,7 @@
 (tk-check "enter opens the campaign ladder" (screen) 'campaign)
 
 (boot-fresh!)
-(host-tap! "down") (host-tap! "down")   ; the ladder, Versus, Free play
+(title-goto! 'free-play)
 (host-tap! "return")
 (tk-check "free play opens the mode list" (screen) 'mode)
 (host-tap! "return")
@@ -146,12 +156,12 @@
 (tk-check "esc on the ladder goes back" (screen) 'title)
 
 (boot-fresh!)
-(host-tap! "down") (host-tap! "down") (host-tap! "return")   ; -> mode
+(title-goto! 'free-play) (host-tap! "return")   ; -> mode
 (host-tap! "escape")
 (tk-check "esc on the mode screen goes back" (screen) 'title)
 
 (boot-fresh!)
-(host-tap! "down") (host-tap! "down") (host-tap! "return") (host-tap! "return")  ; -> level
+(title-goto! 'free-play) (host-tap! "return") (host-tap! "return")  ; -> level
 (host-tap! "escape")
 (tk-check "esc on the level picker goes back" (screen) 'title)
 
@@ -376,13 +386,13 @@
 (tk-section "round trip")
 
 (boot-fresh!)
-;; The title's rows: the ladder, Versus, Free play — one extra down.
-(host-tap! "down") (host-tap! "down") (host-tap! "return") (host-tap! "return") (host-tap! "return")
+;; Free play is the door the round trip takes: name it, do not count rows.
+(title-goto! 'free-play) (host-tap! "return") (host-tap! "return") (host-tap! "return")
 (tk-check "the first match starts" (screen) 'play)
 (play-until-over!)
 (host-tap! "escape")
 (tk-check "esc after game over reaches the title" (screen) 'title)
-(host-tap! "down") (host-tap! "down") (host-tap! "return")
+(title-goto! 'free-play) (host-tap! "return")
 (tk-check "the mode screen reopens" (screen) 'mode)
 (host-tap! "return")
 (tk-check "the level picker reopens" (screen) 'level)

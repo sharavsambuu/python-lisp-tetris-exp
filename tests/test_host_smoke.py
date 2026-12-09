@@ -335,9 +335,15 @@ def test_painter_paints():
     surf = pygame.display.get_surface()
     assert surf.get_at((5, 5))[:3] == (10, 10, 16), "menu veil missing"
 
-    # Menu traversal: down past Versus to Free play, pick it, pick a mode, start.
-    run('(menu-key! "down")', env)     # cursor to Versus
-    run('(menu-key! "down")', env)     # cursor to Free play
+    # Menu traversal: walk the title cursor to Free play by its value (the
+    # campaigns lead the menu, so a down-count would be a moving target),
+    # then pick it, pick a mode, start.
+    for _ in range(int(run("(menu-count *menu*)", env))):
+        if str(run("(car (menu-selected *menu*))", env)) == "free-play":
+            break
+        run('(menu-key! "down")', env)
+    else:
+        raise AssertionError("the title has no Free play row")
     run('(menu-key! "return")', env)   # pick it
     assert run("*screen*", env) == "mode", "free play did not open the mode list"
     run('(menu-key! "return")', env)   # marathon

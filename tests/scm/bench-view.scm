@@ -44,7 +44,7 @@
 (host-reset!)
 (open-window! window-width window-height "bench")
 (boot!)
-(start-match! 'marathon '() 'free #f #f #f)
+(start-match! 'marathon '() (free-play) #f #f #f)
 
 ;; A synthetic full board: every cell of every row occupied.
 (set! *game*

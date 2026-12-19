@@ -123,6 +123,16 @@ def test_profile_round_trips_through_the_real_file(tmp_path):
         assert ph._doc_to_python(reread) == {
             "version": 1, "bests": {"sprint": 123}}
 
+        # The shape Scheme's `assoc`/`list?`/`profile-ref` walk: a Python
+        # *list* of (key . value) pairs, nested alists included. A Pair
+        # spine reads back fine here but Scheme refuses it — a saved
+        # profile came back "unrecognized document" on every boot.
+        assert isinstance(reread, list), "the document is a list of pairs"
+        entries = {e.car: e.cdr for e in reread}
+        assert entries["version"] == 1
+        assert isinstance(entries["bests"], list), "a nested alist is a list"
+        assert {e.car: e.cdr for e in entries["bests"]} == {"sprint": 123}
+
         # The atomic write never leaves its tmp file behind.
         assert not path.with_suffix(".tmp").exists()
 
@@ -220,7 +230,7 @@ def test_step_budget_is_a_per_frame_ceiling(tmp_path):
 
         run('(open-window! 640 640 "test")', env)
         run('(boot!)', env)
-        run("(start-match! 'marathon '() 'free #f #f #f)", env)
+        run("(start-match! 'marathon '() (free-play) #f #f #f)", env)
 
         session = "(let loop ((i 0))" \
                   "  (if (< i 120)" \
@@ -331,7 +341,7 @@ def test_painter_paints():
     # overlay veil covers the whole window on a menu screen, dimming the
     # furniture — so the corner reads as the veil, not the background.
     run('(boot!)', env)
-    assert run("*current-screen*", env) == "title", "boot did not land on the title"
+    assert run("(tag-of *current-screen*)", env) == "title-screen", "boot did not land on the title"
     run("(draw-screen!)", env)
     surf = pygame.display.get_surface()
     assert surf.get_at((5, 5))[:3] == (10, 10, 16), "menu veil missing"
@@ -340,17 +350,17 @@ def test_painter_paints():
     # campaigns lead the menu, so a down-count would be a moving target),
     # then pick it, pick a mode, start.
     for _ in range(int(run("(menu-count *current-menu*)", env))):
-        if str(run("(car (menu-selected *current-menu*))", env)) == "free-play":
+        if str(run("(tag-of (menu-selected *current-menu*))", env)) == "open-free-play":
             break
         run('(menu-key! "down")', env)
     else:
         raise AssertionError("the title has no Free play row")
     run('(menu-key! "return")', env)   # pick it
-    assert run("*current-screen*", env) == "mode", "free play did not open the mode list"
+    assert run("(tag-of *current-screen*)", env) == "mode-screen", "free play did not open the mode list"
     run('(menu-key! "return")', env)   # marathon
-    assert run("*current-screen*", env) == "level", "mode pick did not open the level picker"
+    assert run("(tag-of *current-screen*)", env) == "level-screen", "mode pick did not open the level picker"
     run('(menu-key! "return")', env)   # level 1
-    assert run("*current-screen*", env) == "play", "the level pick did not start a match"
+    assert run("(tag-of *current-screen*)", env) == "play-screen", "the level pick did not start a match"
 
     # A match is live and its frame paints the whole picture.
     assert run("(playing? *game*)", env) is True

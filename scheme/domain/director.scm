@@ -61,24 +61,24 @@
 
     ;; The pace range is a hard contract: the director may bend the curve,
     ;; never leave the player's hands.
-    (define (pace-clamp d m)
-      (min (director-high-pace d) (max (director-low-pace d) m)))
+    (define (pace-clamp director pace)
+      (min (director-high-pace director) (max (director-low-pace director) pace)))
 
     ;; One pace step: the interval multiplier the current pressure earns.
     ;; Inside the band, 1 — hold. Outside, the error against the target
     ;; moves the pace, clamped. Note the sign: pressure BELOW the target
     ;; is a player with room to spare, so the pace drops below 1 and the
     ;; well falls faster; pressure ABOVE it buys relief.
-    (define (director-pace d pressure)
-      (let* ((error (- (director-target d) pressure))
-             (excess (- (abs error) (director-band d))))
+    (define (director-pace director pressure)
+      (let* ((error (- (director-target director) pressure))
+             (excess (- (abs error) (director-band director))))
         (if (<= excess 0)
             1
             ;; Only the error PAST the band moves the pace, so the pace
             ;; is continuous at the edge (1 inside, 1 at the boundary)
             ;; instead of jumping by gain*band the moment it steps out.
-            (pace-clamp d (- 1 (* (director-gain d)
-                                  (if (> error 0) excess (- excess))))))))
+            (pace-clamp director (- 1 (* (director-gain director)
+                                         (if (> error 0) excess (- excess))))))))
 
     ;; ---------------------------------------------------------------- ;;
     ;;  The duel's leash — the closeness homeostat                        ;;
@@ -146,8 +146,8 @@
 
     ;; The probe, normalized: 0 at a knife's edge, 1 at the blowout
     ;; scale. Every band is a fraction of this.
-    (define (closeness l gap)
-      (min 1 (/ (abs gap) (leash-scale l))))
+    (define (closeness leash gap)
+      (min 1 (/ (abs gap) (leash-scale leash))))
 
     ;; One throttle step: inside the band, hold — the AI's own speed
     ;; knob, untouched. Outside, the normalized error past the band
@@ -155,25 +155,25 @@
     ;; leash's range. The error is normalized by the usable span (the
     ;; distance from the band edge to the blowout) so the gain means
     ;; the same thing at any band width.
-    (define (leash-throttle l gap)
-      (let ((c (closeness l gap)) (band (leash-band l)))
-        (if (<= c band)
+    (define (leash-throttle leash gap)
+      (let ((closeness-value (closeness leash gap)) (band (leash-band leash)))
+        (if (<= closeness-value band)
             1
-            (let* ((e (/ (- c band) (- 1 band)))
-                   (m (if (> gap 0)
-                          (+ 1 (* (leash-gain l) e))
-                          (- 1 (* (leash-gain l) e)))))
-              (min (leash-high-throttle l)
-                   (max (leash-low-throttle l) m))))))
+            (let* ((excess (/ (- closeness-value band) (- 1 band)))
+                   (multiplier (if (> gap 0)
+                                   (+ 1 (* (leash-gain leash) excess))
+                                   (- 1 (* (leash-gain leash) excess)))))
+              (min (leash-high-throttle leash)
+                   (max (leash-low-throttle leash) multiplier))))))
 
     ;; The quiet actuator: the same move, damped, on the AI's gravity.
     ;; The budget is how many placements the AI may score a frame; the
     ;; pace is how fast its well falls. Both bend, neither breaks —
     ;; and both bend the AI only.
-    (define (leash-pace l throttle)
+    (define (leash-pace leash throttle)
       ;; Sign matters: throttle above 1 means the AI is BEHIND and earns
       ;; a bigger budget — its well should fall FASTER, and pace above 1
       ;; lengthens the gravity interval (tetris gravity's paced-interval),
       ;; so the pace actuator bends the other way from the throttle.
-      (- 1 (* (leash-pace-gain l) (- throttle 1)))))
+      (- 1 (* (leash-pace-gain leash) (- throttle 1)))))
 )

@@ -103,7 +103,7 @@ def step(env):
 
 
 def screen(env):
-    return run("*current-screen*", env)
+    return run("(tag-of *current-screen*)", env)
 
 
 def phase(env):
@@ -120,12 +120,12 @@ def pump(env, keys):
 
 def test_campaign_ladder_to_play(env):
     """title → campaign → first challenge → a live match."""
-    assert screen(env) == "title"
+    assert screen(env) == "title-screen"
     run('(menu-key! "return")', env)   # pick the campaign
-    assert screen(env) == "campaign"
+    assert screen(env) == "campaign-screen"
     step(env)                          # draw the ladder once
     run('(menu-key! "return")', env)   # pick the first challenge
-    assert screen(env) == "play", "picking a campaign level did not start a match"
+    assert screen(env) == "play-screen", "picking a campaign level did not start a match"
     assert phase(env) == "playing"
     # The recipe is the challenge's: a 5-line sprint.
     assert run('(config-target-lines (game-config *game*))', env) == 5
@@ -133,7 +133,7 @@ def test_campaign_ladder_to_play(env):
 
 def test_play_controls_move_the_piece(env):
     """Movement keys land in the *kept* state, not a discarded one."""
-    run('(start-match! \'marathon \'() \'free #f #f #f)', env)
+    run('(start-match! \'marathon \'() (free-play) #f #f #f)', env)
     assert phase(env) == "playing"
     x0 = run("(piece-x (game-active-piece *game*))", env)
     pump(env, ["left", "left", "right"])
@@ -147,7 +147,7 @@ def test_play_controls_move_the_piece(env):
 
 
 def test_pause_resume_and_escape_to_title(env):
-    run('(start-match! \'marathon \'() \'free #f #f #f)', env)
+    run('(start-match! \'marathon \'() (free-play) #f #f #f)', env)
     pump(env, ["p"])
     assert phase(env) == "paused", "P did not pause the match"
     pump(env, ["p"])
@@ -155,11 +155,11 @@ def test_pause_resume_and_escape_to_title(env):
     pump(env, ["escape"])
     assert phase(env) == "paused"
     pump(env, ["escape"])
-    assert screen(env) == "title", "escape from a paused match did not go back"
+    assert screen(env) == "title-screen", "escape from a paused match did not go back"
 
 
 def test_hold_and_drop_score(env):
-    run('(start-match! \'marathon \'() \'free #f #f #f)', env)
+    run('(start-match! \'marathon \'() (free-play) #f #f #f)', env)
     pump(env, ["space"])
     assert run("(game-score *game*)", env) > 0, "a hard drop paid no points"
     assert run("(game-active-piece *game*)", env) is not None, "no piece spawned after the drop"
@@ -171,7 +171,7 @@ def test_hold_and_drop_score(env):
 
 def test_game_over_returns_to_title(env):
     """Slam pieces into one column until top-out, then RETURN goes back."""
-    run('(start-match! \'marathon \'() \'free #f #f #f)', env)
+    run('(start-match! \'marathon \'() (free-play) #f #f #f)', env)
     import itertools
     install_primitives(env, [("poll-events!",
                               ScriptedKeys(list(itertools.repeat("space", 60))))],
@@ -184,7 +184,7 @@ def test_game_over_returns_to_title(env):
     install_primitives(env, [("poll-events!", ScriptedKeys(["return"]))],
                        source="test_over_back")
     step(env)
-    assert screen(env) == "title", "RETURN after a game over did not go back"
+    assert screen(env) == "title-screen", "RETURN after a game over did not go back"
 
 
 def test_menu_overlays_fit_the_window(env):
@@ -193,7 +193,7 @@ def test_menu_overlays_fit_the_window(env):
     run('(set! *current-campaign* (campaign-by-id "ascent"))', env)
     for scr, menu in [("title", None), ("campaign", "(campaign-menu *current-campaign*)"),
                       ("mode", "(mode-menu)"), ("level", "(level-menu)")]:
-        run("(set! *current-screen* '" + scr + ")", env)
+        run("(set! *current-screen* (" + scr + "-screen))", env)
         if menu:
             run("(set! *current-menu* " + menu + ")", env)
         for spec in run("(screen-overlay)", env):

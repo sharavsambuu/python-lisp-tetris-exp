@@ -5,7 +5,7 @@
     ;; once, not forty times a frame. Whether the future gets priced is
     ;; decided here, once: a piece already near its landing spends its
     ;; frames steering, not speculating.
-    (define (begin-search! st key)
+    (define (begin-search! game piece-key)
       (clear-search!)
       (set! *search-next-placement* 0)
       (set! *search-scores* (make-vector *placements-per-piece* #f))
@@ -15,76 +15,76 @@
       (set! *search-post-clear-profiles* (make-vector *placements-per-piece* #f))
       (set! *search-first-holes* (make-vector *placements-per-piece* #f))
       (set! *search-first-rows* (make-vector *placements-per-piece* #f))
-      (set! *search-hts* (column-heights (game-board st)))
+      (set! *search-hts* (column-heights (game-board game)))
       (set! *search-shapes*
-            (map (lambda (rot) (piece-cells (piece-kind (game-active-piece st)) rot))
+            (map (lambda (rotation) (piece-cells (piece-kind (game-active-piece game)) rotation))
                  (list 0 1 2 3)))
       (set! *search-lookahead?*
             (and *ai-lookahead*
-                 (>= (drop-distance st) *lookahead-min-fall*)))
-      (set! *search-board* (game-board st))
-      (set! *search-key* key))
+                 (>= (drop-distance game) *lookahead-min-fall*)))
+      (set! *search-board* (game-board game))
+      (set! *search-key* piece-key))
 
     ;; Pass A: score placements into the vector until the budget is spent
     ;; (#f = still working) or the sweep is complete (#t). Refused and dead
     ;; placements cost only the crossing — they do not spend the budget.
-    (define (score-placements! st ws budget)
-      (let loop ((scored 0) (i *search-next-placement*))
-        (cond ((>= i *placements-per-piece*)
-               (set! *search-next-placement* i)
+    (define (score-placements! game weights budget)
+      (let loop ((scored 0) (candidate-index *search-next-placement*))
+        (cond ((>= candidate-index *placements-per-piece*)
+               (set! *search-next-placement* candidate-index)
                #t)
               ((>= scored budget)
-               (set! *search-next-placement* i)
+               (set! *search-next-placement* candidate-index)
                #f)
-              ((vector-ref *search-unreachable* i)
-               (loop scored (+ i 1)))
+              ((vector-ref *search-unreachable* candidate-index)
+               (loop scored (+ candidate-index 1)))
               (else
-               (let* ((rot (quotient i matrix-width))
-                      (x (remainder i matrix-width))
-                      (shape (list-ref *search-shapes* rot))
-                      (p (game-active-piece st))
+               (let* ((rotation (quotient candidate-index matrix-width))
+                      (column (remainder candidate-index matrix-width))
+                      (shape (list-ref *search-shapes* rotation))
+                      (piece (game-active-piece game))
                       ;; The heights form: the precondition still asks
                       ;; the real board (a wall kick can refuse a
                       ;; column), but the landing row reads off the
                       ;; cached columns — no per-row cell lists, no
                       ;; allocations, forty times a piece.
-                      (ly (if (shape-fits-at? (game-board st)
-                                              shape x (piece-y p))
-                              (landing-row/from-heights shape x (piece-y p)
+                      (ly (if (shape-fits-at? (game-board game)
+                                              shape column (piece-y piece))
+                              (landing-row/from-heights shape column (piece-y piece)
                                                *search-hts*
                                                rows: *search-rows*)
                               #f)))
                  (if (not ly)
-                     (loop scored (+ i 1))
-                     (let ((score (placement-score ws *search-hts*
+                     (loop scored (+ candidate-index 1))
+                     (let ((score (placement-score weights *search-hts*
                                                    shape
-                                                   x ly *search-rows*)))
-                       (vector-set! *search-scores* i score)
-                       (vector-set! *search-lys* i ly)
-                       (loop (+ scored 1) (+ i 1)))))))))
+                                                   column ly *search-rows*)))
+                       (vector-set! *search-scores* candidate-index score)
+                       (vector-set! *search-lys* candidate-index ly)
+                       (loop (+ scored 1) (+ candidate-index 1)))))))))
 
     ;; The board a candidate would truly leave, with the placement's own
     ;; ledger: the collapsed post-clear profile, the holes it buried, the
     ;; rows it completed. Built once per elite candidate, then cached —
     ;; the future's arithmetic reads all three.
-    (define (candidate-profile i)
-      (or (vector-ref *search-post-clear-profiles* i)
-          (let* ((rot (quotient i matrix-width))
-                 (x (remainder i matrix-width))
-                 (shape (list-ref *search-shapes* rot))
+    (define (candidate-profile candidate-index)
+      (or (vector-ref *search-post-clear-profiles* candidate-index)
+          (let* ((rotation (quotient candidate-index matrix-width))
+                 (column (remainder candidate-index matrix-width))
+                 (shape (list-ref *search-shapes* rotation))
                  ;; Pass A's landing row, reused: recomputing it from the
                  ;; heights with y=0 disagreed when the piece sat above
                  ;; the ceiling (garbage lifted it), and paid a scan.
-                 (ly (vector-ref *search-lys* i))
-                 (raised (raised-profile *search-hts* shape x ly *search-rows*))
-                 (prof (collapsed-profile raised
+                 (ly (vector-ref *search-lys* candidate-index))
+                 (raised (raised-profile *search-hts* shape column ly *search-rows*))
+                 (profile (collapsed-profile raised
                                           (completed-row-count *search-hts* raised))))
-            (vector-set! *search-post-clear-profiles* i prof)
-            (vector-set! *search-first-holes* i
-                         (new-holes-count *search-hts* shape x ly *search-rows*))
-            (vector-set! *search-first-rows* i
+            (vector-set! *search-post-clear-profiles* candidate-index profile)
+            (vector-set! *search-first-holes* candidate-index
+                         (new-holes-count *search-hts* shape column ly *search-rows*))
+            (vector-set! *search-first-rows* candidate-index
                          (completed-row-count *search-hts* raised))
-            prof)))
+            profile)))
 
     ;; The future's judgment, in the heuristic's own currency: the FINAL
     ;; board — this placement's collapse carrying the response piece —
@@ -93,69 +93,73 @@
     ;; on the true final board: the additive form (own score + response
     ;; score) double-counts the level reward and re-pays height the
     ;; placement already banked.
-    (define (joint-score ws i shape2 x2 ly2)
-      (let* ((prof (candidate-profile i))
-             (raised2 (raised-profile prof shape2 x2 ly2 *search-rows*))
-             (attack2 (completed-row-count prof raised2))
+    (define (joint-score weights candidate-index shape2 next-column next-landing-row)
+      (let* ((profile (candidate-profile candidate-index))
+             (raised2 (raised-profile profile shape2 next-column next-landing-row *search-rows*))
+             (attack2 (completed-row-count profile raised2))
              (final (collapsed-profile raised2 attack2))
-             (holes2 (new-holes-count prof shape2 x2 ly2 *search-rows*)))
-        (- (+ (* (w-cleared ws) (min-of final))
-              (* (w-attack ws)
-                 (+ (vector-ref *search-first-rows* i) attack2)))
-           (+ (* (w-holes ws)
-                 (+ (vector-ref *search-first-holes* i) holes2))
-              (* (w-bumpiness ws) (bumpiness final))
-              (* (w-wells ws) (wells-sum final *search-rows*))
-              (* (w-roof ws) (roofline final))))))
+             (holes2 (new-holes-count profile shape2 next-column next-landing-row *search-rows*)))
+        (- (+ (* (w-cleared weights) (min-of final))
+              (* (w-attack weights)
+                 (+ (vector-ref *search-first-rows* candidate-index) attack2)))
+           (+ (* (w-holes weights)
+                 (+ (vector-ref *search-first-holes* candidate-index) holes2))
+              (* (w-bumpiness weights) (bumpiness final))
+              (* (w-wells weights) (wells-sum final *search-rows*))
+              (* (w-roof weights) (roofline final))))))
 
     ;; The leaf the candidate alone leaves — the joint's answer when the
     ;; response piece has no legal placement anywhere. Same currency, so
     ;; a candidate with a priced future and one without compare fairly.
-    (define (leaf-score ws i)
-      (let ((prof (candidate-profile i)))
-        (- (+ (* (w-cleared ws) (min-of prof))
-              (* (w-attack ws) (vector-ref *search-first-rows* i)))
-           (+ (* (w-holes ws) (vector-ref *search-first-holes* i))
-              (* (w-bumpiness ws) (bumpiness prof))
-              (* (w-wells ws) (wells-sum prof *search-rows*))
-              (* (w-roof ws) (roofline prof))))))
+    (define (leaf-score weights candidate-index)
+      (let ((profile (candidate-profile candidate-index)))
+        (- (+ (* (w-cleared weights) (min-of profile))
+              (* (w-attack weights) (vector-ref *search-first-rows* candidate-index)))
+           (+ (* (w-holes weights) (vector-ref *search-first-holes* candidate-index))
+              (* (w-bumpiness weights) (bumpiness profile))
+              (* (w-wells weights) (wells-sum profile *search-rows*))
+              (* (w-roof weights) (roofline profile))))))
+
+    ;; The indices of the top-K scored, still-eligible placements: K scans
+    ;; of the score vector, each taking the best not yet taken. Answers
+    ;; `(values elite complete?)` — complete? is #f when the scan ran
+    ;; out before K were found (fewer than K placements are eligible).
+    (define (top-k-indices k)
+      (let extract ((n 0) (elite '()) (used '()))
+        (if (or (>= n k) (>= (length used) *placements-per-piece*))
+            (values (reverse elite) #t)
+            (let scan ((candidate-index 0) (bi #f) (bs #f))
+              (cond ((>= candidate-index *placements-per-piece*)
+                     (if bi
+                         (extract (+ n 1) (cons bi elite) (cons bi used))
+                         (values (reverse elite) #f)))
+                    ((and (vector-ref *search-scores* candidate-index)
+                          (not (vector-ref *search-unreachable* candidate-index))
+                          (not (member candidate-index used))
+                          (or (not bs)
+                              (> (vector-ref *search-scores* candidate-index) bs)))
+                     (scan (+ candidate-index 1) candidate-index (vector-ref *search-scores* candidate-index)))
+                    (else (scan (+ candidate-index 1) bi bs)))))))
 
     ;; The top-K scored, still-eligible placements, by score. Their
     ;; indices are the selection's domain; the ones without a priced
-    ;; future become the pass-B work list.
+    ;; future become the pass-B work list. Fewer than K eligible
+    ;; placements ends the search at once — nothing to look ahead to.
     (define (choose-top-candidates!)
       (set! *search-candidates-revision* *search-unreachable-revision*)
-      (let extract ((n 0) (elite '()) (used '()))
-        (if (or (>= n *lookahead-candidates*) (>= (length used) *placements-per-piece*))
+      (let-values (((elite complete?) (top-k-indices *lookahead-candidates*)))
+        (set! *search-top-candidates* elite)
+        (if (and complete? *search-lookahead?*)
+            (let ((work (filter (lambda (candidate-index)
+                                  (not (vector-ref *search-future-scores* candidate-index)))
+                                elite)))
+              (set! *search-pending-futures* work)
+              (set! *search-next-response* 0)
+              (set! *search-best-response* #f)
+              (set! *search-phase* (if (null? work) (done) (futures))))
             (begin
-              (set! *search-top-candidates* (reverse elite))
-              (if *search-lookahead?*
-                  (let ((work (filter (lambda (i)
-                                        (not (vector-ref *search-future-scores* i)))
-                                      (reverse elite))))
-                    (set! *search-pending-futures* work)
-                    (set! *search-next-response* 0)
-                    (set! *search-best-response* #f)
-                    (set! *search-phase*
-                          (if (null? work) 'done 'futures)))
-                  (begin
-                    (set! *search-pending-futures* '())
-                    (set! *search-phase* 'done))))
-            (let scan ((i 0) (bi #f) (bs #f))
-              (cond ((>= i *placements-per-piece*)
-                     (if bi
-                         (extract (+ n 1) (cons bi elite) (cons bi used))
-                         (begin
-                           (set! *search-top-candidates* (reverse elite))
-                           (set! *search-pending-futures* '())
-                           (set! *search-phase* 'done))))
-                    ((and (vector-ref *search-scores* i)
-                          (not (vector-ref *search-unreachable* i))
-                          (not (member i used))
-                          (or (not bs)
-                              (> (vector-ref *search-scores* i) bs)))
-                     (scan (+ i 1) i (vector-ref *search-scores* i)))
-                    (else (scan (+ i 1) bi bs)))))))
+              (set! *search-pending-futures* '())
+              (set! *search-phase* (done))))))
 
     ;; Pass B: the head candidate's joint, budgeted — the next piece's
     ;; forty placements swept against the candidate's collapsed profile,
@@ -163,41 +167,57 @@
     ;; (out of bounds, poking out of the well) cost only the crossing. A
     ;; candidate with NO legal response keeps its own leaf as the joint:
     ;; the future taught it nothing, and the comparison stays fair.
-    (define (score-lookahead! st ws budget)
+    ;; One response placement, priced: the joint it would leave, or #f when
+    ;; the response is refused (out of bounds, poking out of the well).
+    (define (score-one-response! weights candidate-index response-index)
+      (let* ((next-rotation (quotient response-index matrix-width))
+             (next-column (remainder response-index matrix-width))
+             (bounds (list-ref *search-bounds2* next-rotation)))
+        (if (and (>= (+ next-column (car bounds)) 0)
+                 (<= (+ next-column (cdr bounds))
+                     (- (vector-length *search-hts*) 1)))
+            (let* ((shape2 (list-ref *search-shapes2* next-rotation))
+                   (next-landing-row (landing-row/from-heights shape2 next-column 0
+                                         (candidate-profile candidate-index)
+                                         rows: *search-rows*)))
+              (if (or (not next-landing-row) (< next-landing-row 0))
+                  #f
+                  (joint-score weights candidate-index shape2 next-column next-landing-row)))
+            #f)))
+
+    ;; Pass B: the head candidate's joint, budgeted — the next piece's
+    ;; forty placements swept against the candidate's collapsed profile,
+    ;; each priced as the final board it would leave. Refused responses
+    ;; (out of bounds, poking out of the well) cost only the crossing. A
+    ;; candidate with NO legal response keeps its own leaf as the joint:
+    ;; the future taught it nothing, and the comparison stays fair.
+    ;;
+    ;; #t when every pending future is priced, #f when the budget ran out
+    ;; and the work list still owes.
+    (define (score-lookahead! game weights budget)
       (if (null? *search-pending-futures*)
-          'done
-          (let ((i (car *search-pending-futures*)))
-            (let loop ((scored 0) (j *search-next-response*))
-              (cond ((>= j *placements-per-piece*)
-                     (vector-set! *search-future-scores* i
-                                  (or *search-best-response* (leaf-score ws i)))
+          #t
+          (let ((candidate-index (car *search-pending-futures*)))
+            (let loop ((scored 0) (response-index *search-next-response*))
+              (cond ((>= response-index *placements-per-piece*)
+                     (vector-set! *search-future-scores* candidate-index
+                                  (or *search-best-response* (leaf-score weights candidate-index)))
                      (set! *search-pending-futures* (cdr *search-pending-futures*))
                      (set! *search-next-response* 0)
                      (set! *search-best-response* #f)
-                     (if (null? *search-pending-futures*) 'done 'pending))
+                     (if (null? *search-pending-futures*) #t #f))
                     ((>= scored budget)
-                     (set! *search-next-response* j)
-                     'pending)
+                     (set! *search-next-response* response-index)
+                     #f)
                     (else
-                     (let* ((rot2 (quotient j matrix-width))
-                            (x2 (remainder j matrix-width))
-                            (bounds (list-ref *search-bounds2* rot2)))
-                       (if (and (>= (+ x2 (car bounds)) 0)
-                                (<= (+ x2 (cdr bounds))
-                                    (- (vector-length *search-hts*) 1)))
-                           (let* ((shape2 (list-ref *search-shapes2* rot2))
-                                  (ly2 (landing-row/from-heights shape2 x2 0
-                                                        (candidate-profile i)
-                                                        rows: *search-rows*)))
-                             (if (or (not ly2) (< ly2 0))
-                                 (loop scored (+ j 1))
-                                 (let ((s2 (joint-score ws i shape2
-                                                        x2 ly2)))
-                                   (when (or (not *search-best-response*)
-                                             (> s2 *search-best-response*))
-                                     (set! *search-best-response* s2))
-                                   (loop (+ scored 1) (+ j 1)))))
-                           (loop scored (+ j 1))))))))))
+                     (let ((joint (score-one-response! weights candidate-index response-index)))
+                       (if (not joint)
+                           (loop scored (+ response-index 1))
+                           (begin
+                             (when (or (not *search-best-response*)
+                                       (> joint *search-best-response*))
+                               (set! *search-best-response* joint))
+                             (loop (+ scored 1) (+ response-index 1)))))))))))
 
     ;; The plan. With the future priced, the best JOINT over the elite —
     ;; the final two-piece board each candidate leads to, priced once in
@@ -206,25 +226,25 @@
     ;; eligible: every placement refused or killed.
     (define (choose-plan!)
       (let ((pick (if *search-lookahead?*
-                      (lambda (i) (vector-ref *search-future-scores* i))
-                      (lambda (i) (vector-ref *search-scores* i)))))
+                      (lambda (candidate-index) (vector-ref *search-future-scores* candidate-index))
+                      (lambda (candidate-index) (vector-ref *search-scores* candidate-index)))))
         (let loop ((rest *search-top-candidates*) (best #f))
           (if (null? rest)
               (if best (list (car best) (cadr best)) #f)
-              (let* ((i (car rest))
-                     (v (pick i)))
+              (let* ((candidate-index (car rest))
+                     (value (pick candidate-index)))
                 (loop (cdr rest)
-                      (if (or (not best) (> v (caddr best)))
-                          (list (remainder i matrix-width) (quotient i matrix-width) v)
+                      (if (or (not best) (> value (caddr best)))
+                          (list (remainder candidate-index matrix-width) (quotient candidate-index matrix-width) value)
                           best)))))))
 
     ;; The next piece's shapes and their lateral bounds — pass B sweeps
     ;; them against pure profiles, so the bounds check is the planner's
     ;; own (the real board never sees the response piece).
-    (define (build-next-shapes! st)
-      (let ((n2 (car (bag-peek (game-bag st) 1))))
+    (define (build-next-shapes! game)
+      (let ((next-piece (car (bag-peek (game-bag game) 1))))
         (set! *search-shapes2*
-              (map (lambda (rot) (piece-cells n2 rot)) (list 0 1 2 3)))
+              (map (lambda (rotation) (piece-cells next-piece rotation)) (list 0 1 2 3)))
         (set! *search-bounds2*
               (map (lambda (shape)
                      (let loop ((cs shape) (lo 100) (hi -100))

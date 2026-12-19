@@ -119,9 +119,8 @@ REPEAT_INTERVAL_MS = 40
 #: same number; the per-frame door is the Scheme one.
 FRAME_STEPS_BUDGET = 5_000_000
 
-#: name -> keycode, for the scripted-input mode (``--play``): a tiny bot that
-#: lives at the edge and types at the game so a headless smoke test crosses
-#: the whole input path — keymap, pipeline, journal, speaker.
+#: name -> keycode: the reverse of KEY_NAMES, for tests and tools that post a
+#: key by name (the scripted bot itself lives in the conductor now).
 KEY_CODES = {name: code for code, name in KEY_NAMES.items()}
 
 #: name -> (frequency Hz, seconds, volume) — the whole soundtrack. A beep is
@@ -235,16 +234,22 @@ def _doc_entry(entry):
 
 
 def _doc_to_scheme(value):
-    """A document value, Python → Scheme: an object is an alist."""
+    """A document value, Python → Scheme: an object is an alist.
+
+    An alist is a Python *list* of ``(key . value)`` pairs — the shape
+    the reader gives a quoted literal, and the one ``assoc``, ``list?``
+    and ``profile-ref`` walk. A ``Pair`` spine is a cons chain:
+    ``_doc_to_python`` can read it back, but Scheme's ``assoc`` refuses
+    it — which is how a saved profile came back "unrecognized
+    document" on every boot.
+    """
     from shslisp.types import NIL, Pair
 
     if value is None:
         return NIL
     if isinstance(value, dict):
-        out = NIL
-        for key in reversed(value):  # JSON order survives the round trip
-            out = Pair(Pair(key, _doc_to_scheme(value[key])), out)
-        return out
+        # JSON order survives the round trip.
+        return [Pair(key, _doc_to_scheme(value[key])) for key in value]
     if isinstance(value, bool) or isinstance(value, (int, float, str)):
         return value
     raise ValueError(f"unsupported profile value: {type(value).__name__}")
@@ -427,14 +432,6 @@ class PygameHost:
                 while remaining <= 0:
                     remaining += REPEAT_INTERVAL_MS
             self._held[key] = remaining
-        if self.play_script and self._frames % 12 == 0:
-            # The bot taps a key from the whole vocabulary, cycling — enough
-            # to steer, rotate, drop, and hold its way around.
-            keys = ["left", "x", "right", "down", "space", "c", "z", "space"]
-            name = keys[(self._frames // 12) % len(keys)]
-            code = KEY_CODES.get(name, pygame.K_SPACE)
-            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=code))
-            pygame.event.post(pygame.event.Event(pygame.KEYUP, key=code))
         return events if events else NIL
 
     def quit_seen(self) -> bool:
@@ -480,6 +477,10 @@ class PygameHost:
             pairs.append(pair("autostart", True))
         if self.locale is not None:
             pairs.append(pair("locale", self.locale))
+        if self.play_script:
+            # The scripted bot is the conductor's (`conductor/arcade.scm`):
+            # the host only says it is wanted.
+            pairs.append(pair("play", True))
         # One flat proper list, first flag first — an alist assq can walk.
         return make_list(pairs) if pairs else NIL
 

@@ -85,13 +85,13 @@
     (define (challenge-by-id id)
       ;; The challenge named `id`, or a raised condition naming the set —
       ;; never a silent miss. The conductor's guard turns one into a message.
-      (let loop ((cs *challenges*))
-        (cond ((null? cs)
+      (let loop ((challenges *challenges*))
+        (cond ((null? challenges)
                (raise (list "no challenge" id
                             (string-append "try one of: "
                                            (string-join (challenge-ids) ", ")))))
-              ((string=? (challenge-id (car cs)) id) (car cs))
-              (else (loop (cdr cs))))))
+              ((string=? (challenge-id (car challenges)) id) (car challenges))
+              (else (loop (cdr challenges))))))
 
     ;; A campaign is a record, where `levels` is a list of challenges (not
     ;; ids: the ladder is already resolved).
@@ -131,10 +131,10 @@
 
     (define (campaign-by-id id)
       ;; The campaign named `id`, or #f — the title menu only offers real ones.
-      (let loop ((cs *campaigns*))
-        (cond ((null? cs) #f)
-              ((string=? (campaign-id (car cs)) id) (car cs))
-              (else (loop (cdr cs))))))
+      (let loop ((campaigns *campaigns*))
+        (cond ((null? campaigns) #f)
+              ((string=? (campaign-id (car campaigns)) id) (car campaigns))
+              (else (loop (cdr campaigns))))))
 
     ;; ---------------------------------------------------------------- ;;
     ;;  Progress — a level key, and the won set                            ;;
@@ -180,7 +180,7 @@
     (define (record-best bests mode-label score)
       (if (> score (best-for bests mode-label))
           (cons (list mode-label score)
-                (filter (lambda (e) (not (string=? (car e) mode-label)))
+                (filter (lambda (entry) (not (string=? (car entry) mode-label)))
                         bests))
           bests)))
 )

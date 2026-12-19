@@ -165,7 +165,7 @@
 
 (define (style-report ws seed locks)
   (let ((s (state-after ws seed locks)))
-    (list (journal-attack (attack-table-for 'marathon) s)
+    (list (journal-attack (attack-table-for (marathon)) s)
           (board-holes (game-board s))
           (rows-cleared s))))
 
@@ -230,10 +230,13 @@
 
 (let* ((d1 (self-play 51 52))
        (d2 (self-play 51 52))
-       (loser (if (eq? (duel-winner d1) 'left) duel-right duel-left))
-       (winner (if (eq? (duel-winner d1) 'left) duel-left duel-right)))
+       (left-won-1? (equal? (duel-winner d1) (left-won)))
+       (loser (if left-won-1? duel-right duel-left))
+       (winner (if left-won-1? duel-left duel-right)))
   (check (duel-winner d1) (duel-winner d2))
-  (assert "the winner is a side" (memq (duel-winner d1) '(left right)))
+  (assert "the winner is a side"
+          (or (equal? (duel-winner d1) (left-won))
+              (equal? (duel-winner d1) (right-won))))
   (assert "the loser topped out" (over? (loser d1)))
   (assert "the winner still stands" (playing? (winner d1)))
   (assert "the fight was a fight"
@@ -253,18 +256,22 @@
 (let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'wall))
                                       (weights 2.0 2.5 0.5 0.6 1.0)
                                       61 62))))
-  (assert "the wall's meeting is decided" (memq w '(left right))))
+  (assert "the wall's meeting is decided"
+          (or (equal? w (left-won)) (equal? w (right-won)))))
 (let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'blitz))
                                       (weights 2.0 2.5 0.5 0.6 1.0)
                                       63 64))))
-  (assert "blitz's meeting is decided" (memq w '(left right))))
+  (assert "blitz's meeting is decided"
+          (or (equal? w (left-won)) (equal? w (right-won)))))
 (let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'scholar))
                                       (weights 2.0 2.5 0.5 0.6 1.0)
                                       65 66))))
-  (assert "the scholar's meeting is decided" (memq w '(left right))))
+  (assert "the scholar's meeting is decided"
+          (or (equal? w (left-won)) (equal? w (right-won)))))
 (let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'mirror))
                                       (weights 2.0 2.5 0.5 0.6 1.0)
                                       67 68))))
-  (assert "the mirror's meeting is decided" (memq w '(left right))))
+  (assert "the mirror's meeting is decided"
+          (or (equal? w (left-won)) (equal? w (right-won)))))
 
 (tk-report! "self-play")

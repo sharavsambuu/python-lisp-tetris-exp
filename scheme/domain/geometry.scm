@@ -65,18 +65,18 @@
             ((eq? name 'o) 2)
             (else 3)))
 
-    ;; One CW rotation in an n box: (x y) -> (n-1-y x). Our y grows downward,
-    ;; so this is the screen-honest spelling of the SRS turn.
-    (define (rotated-cell n cell)
-      (cons (- (- n 1) (cdr cell)) (car cell)))
+    ;; One CW rotation in a box of `box-size`: (x y) -> (box-size-1-y x). Our
+    ;; y grows downward, so this is the screen-honest spelling of the SRS turn.
+    (define (rotated-cell box-size cell)
+      (cons (- (- box-size 1) (cdr cell)) (car cell)))
 
     (define (all-rotations name)
-      (let ((n (piece-box name)))
-        (let loop ((r 0) (cells (shape-of name)) (acc '()))
-          (if (= r 4)
+      (let ((box-size (piece-box name)))
+        (let loop ((rotation 0) (cells (shape-of name)) (acc '()))
+          (if (= rotation 4)
               (reverse acc)
-              (loop (+ r 1)
-                    (map (cut rotated-cell n <>) cells)
+              (loop (+ rotation 1)
+                    (map (cut rotated-cell box-size <>) cells)
                     (cons cells acc))))))
 
     ;; The rotation table, indexed by the piece's position in `piece-names`:
@@ -104,9 +104,9 @@
 
     ;; (cells-at name rot ox oy) — those cells dropped onto the matrix.
     (define (cells-at name rot ox oy)
-      (map (lambda (c) (cons (+ ox (car c)) (+ oy (cdr c))))
+      (map (lambda (cell) (cons (+ ox (car cell)) (+ oy (cdr cell))))
            (piece-cells name rot)))
 
     ;; (cells-shifted cells dx dy) — a placement's cells moved by a delta.
     (define (cells-shifted cells dx dy)
-      (map (lambda (c) (cons (+ dx (car c)) (+ dy (cdr c)))) cells))))
+      (map (lambda (cell) (cons (+ dx (car cell)) (+ dy (cdr cell)))) cells))))

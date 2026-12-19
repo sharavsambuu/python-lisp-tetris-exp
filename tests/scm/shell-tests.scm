@@ -84,7 +84,7 @@
 ;;  helpers                                                                 ;;
 ;; --------------------------------------------------------------------- ;;
 
-(define (screen) *current-screen*)
+(define (screen) (tag-of *current-screen*))
 (define (phase) (tag-of (game-phase *game*)))
 
 ;; A fresh shell with the window open — the same ritual arcade-main does.
@@ -96,7 +96,7 @@
 ;; Boot fresh and start a free-play match.
 (define (boot-into! mode-name options)
   (boot-fresh!)
-  (start-match! mode-name options 'free #f #f #f))
+  (start-match! mode-name options (free-play) #f #f #f))
 
 ;; Walk the title cursor to the row that answers `row` — the value's tag:
 ;; 'campaign, 'versus, 'free-play, 'language, or 'quit. A test names the
@@ -104,7 +104,7 @@
 ;; silently re-point a traversal at the wrong screen.
 (define (title-goto! row)
   (let loop ((n 0))
-    (cond ((eq? (car (menu-selected *current-menu*)) row) #t)
+    (cond ((eq? (tag-of (menu-selected *current-menu*)) row) #t)
           ((>= n (menu-count *current-menu*)) (error "title row not found" row))
           (else (host-tap! "down") (loop (+ n 1))))))
 
@@ -129,19 +129,19 @@
 (tk-section "forward walks")
 
 (boot-fresh!)
-(tk-check "boot lands on the title" (screen) 'title)
+(tk-check "boot lands on the title" (screen) 'title-screen)
 
 (host-tap! "return")
-(tk-check "enter opens the campaign ladder" (screen) 'campaign)
+(tk-check "enter opens the campaign ladder" (screen) 'campaign-screen)
 
 (boot-fresh!)
-(title-goto! 'free-play)
+(title-goto! 'open-free-play)
 (host-tap! "return")
-(tk-check "free play opens the mode list" (screen) 'mode)
+(tk-check "free play opens the mode list" (screen) 'mode-screen)
 (host-tap! "return")
-(tk-check "a mode pick opens the level picker" (screen) 'level)
+(tk-check "a mode pick opens the level picker" (screen) 'level-screen)
 (host-tap! "return")
-(tk-check "the level pick starts a match" (screen) 'play)
+(tk-check "the level pick starts a match" (screen) 'play-screen)
 (tk-assert "the match is live" (eq? (phase) 'playing))
 
 ;; --------------------------------------------------------------------- ;;
@@ -153,24 +153,24 @@
 (boot-fresh!)
 (host-tap! "return")
 (host-tap! "escape")
-(tk-check "esc on the ladder goes back" (screen) 'title)
+(tk-check "esc on the ladder goes back" (screen) 'title-screen)
 
 (boot-fresh!)
-(title-goto! 'free-play) (host-tap! "return")   ; -> mode
+(title-goto! 'open-free-play) (host-tap! "return")   ; -> mode
 (host-tap! "escape")
-(tk-check "esc on the mode screen goes back" (screen) 'title)
+(tk-check "esc on the mode screen goes back" (screen) 'title-screen)
 
 (boot-fresh!)
-(title-goto! 'free-play) (host-tap! "return") (host-tap! "return")  ; -> level
+(title-goto! 'open-free-play) (host-tap! "return") (host-tap! "return")  ; -> level
 (host-tap! "escape")
-(tk-check "esc on the level picker goes back" (screen) 'title)
+(tk-check "esc on the level picker goes back" (screen) 'title-screen)
 
 (boot-into! 'marathon '())
 (host-tap! "escape")
 (tk-assert "esc in a live match pauses" (eq? (phase) 'paused))
-(tk-check "a pause keeps the play screen" (screen) 'play)
+(tk-check "a pause keeps the play screen" (screen) 'play-screen)
 (host-tap! "escape")
-(tk-check "esc from a paused match goes back" (screen) 'title)
+(tk-check "esc from a paused match goes back" (screen) 'title-screen)
 
 (boot-fresh!)
 (host-tap! "escape")
@@ -184,37 +184,37 @@
 
 (boot-into! 'marathon '())
 (play-until-over!)
-(tk-check "top-out keeps the play screen" (screen) 'play)
+(tk-check "top-out keeps the play screen" (screen) 'play-screen)
 (host-tap! "escape")
-(tk-check "esc after a game over reaches the title" (screen) 'title)
+(tk-check "esc after a game over reaches the title" (screen) 'title-screen)
 
 (boot-into! 'marathon '())
 (play-until-over!)
 (host-tap! "return")
-(tk-check "return after a game over reaches the title" (screen) 'title)
+(tk-check "return after a game over reaches the title" (screen) 'title-screen)
 
 ;; The replay: r must start a FRESH match, not bounce to the title.
 (boot-into! 'marathon '())
 (play-until-over!)
 (host-tap! "r")
-(tk-check "r after a game over restarts" (screen) 'play)
+(tk-check "r after a game over restarts" (screen) 'play-screen)
 (tk-assert "the replayed match is live" (eq? (phase) 'playing))
 
 ;; The other terminal phase: a win answers the same keys.
 (boot-into! 'sprint '((target-lines 1)))
 (win-now!)
 (host-tap! "escape")
-(tk-check "esc after a victory reaches the title" (screen) 'title)
+(tk-check "esc after a victory reaches the title" (screen) 'title-screen)
 
 (boot-into! 'sprint '((target-lines 1)))
 (win-now!)
 (host-tap! "return")
-(tk-check "return after a victory reaches the title" (screen) 'title)
+(tk-check "return after a victory reaches the title" (screen) 'title-screen)
 
 (boot-into! 'sprint '((target-lines 1)))
 (win-now!)
 (host-tap! "r")
-(tk-check "r after a victory restarts" (screen) 'play)
+(tk-check "r after a victory restarts" (screen) 'play-screen)
 (tk-assert "the replayed match is live" (eq? (phase) 'playing))
 (tk-check "the replay kept its recipe"
           (config-target-lines (game-config *game*)) 1)
@@ -235,7 +235,7 @@
 (boot-into! 'marathon '())
 (play-until-over!)
 (host-tap! "down") (host-tap! "space") (host-tap! "p") (host-tap! "left")
-(tk-check "dead keys keep the over screen" (screen) 'play)
+(tk-check "dead keys keep the over screen" (screen) 'play-screen)
 (tk-check "dead keys keep the over phase" (phase) 'over)
 
 ;; q is the quit key everywhere else (title, menus, live match) — the
@@ -268,7 +268,7 @@
 (define before-leave (length (host-ops 'text)))
 (define before-leave-presents (host-frame-count))
 (host-tap! "escape")
-(tk-check "esc after a victory reaches the title" (screen) 'title)
+(tk-check "esc after a victory reaches the title" (screen) 'title-screen)
 (tk-assert "the leaving frame presents nothing"
            (= (host-frame-count) before-leave-presents))
 (tk-assert "the leaving frame owes the title its paint" *repaint-needed?*)
@@ -287,7 +287,7 @@
 (play-until-over!)
 (define before-return (length (host-ops 'text)))
 (host-tap! "return")
-(tk-check "return after a game over reaches the title" (screen) 'title)
+(tk-check "return after a game over reaches the title" (screen) 'title-screen)
 (tk-assert "return's leaving frame owes the paint too" *repaint-needed?*)
 (host-run-frames! 1)
 (tk-assert "the title painted after the over screen"
@@ -301,14 +301,14 @@
 (tk-section "effects belong to their match")
 
 (boot-into! 'marathon '())
-(view-clear-beam! 'left '(1 2 3 4))     ; the award, by hand: the unit under
+(view-clear-beam! (left-side) '(1 2 3 4))     ; the award, by hand: the unit under
 (view-flash! '(255 255 0) 300)    ; test is the RESET, not the award
-(tk-assert "the beam is burning" (> *clear-beam-ms* 0))
-(show-screen! 'title (title-menu))        ; leave within the flash window
+(tk-assert "the beam is burning" (> (rail-beam-ms (side-rail (left-side))) 0))
+(show-screen! (title-screen) (title-menu))        ; leave within the flash window
 (tk-assert "leaving to a menu douses the flash" (= *flash-ms* 0))
-(tk-assert "leaving to a menu douses the beam" (= *clear-beam-ms* 0))
-(start-match! 'marathon '() 'free #f #f #f)
-(tk-assert "a new match starts clean" (and (= *flash-ms* 0) (= *clear-beam-ms* 0)))
+(tk-assert "leaving to a menu douses the beam" (= (rail-beam-ms (side-rail (left-side))) 0))
+(start-match! 'marathon '() (free-play) #f #f #f)
+(tk-assert "a new match starts clean" (and (= *flash-ms* 0) (= (rail-beam-ms (side-rail (left-side))) 0)))
 (host-run-frames! 2)
 (tk-check "the fresh match is live" (phase) 'playing)
 
@@ -319,22 +319,22 @@
 (tk-section "a refused match leaves a healthy title")
 
 (boot-fresh!)
-(start-match! 'bogus '() 'free #f #f #f)
-(tk-check "the refusal lands on the title" (screen) 'title)
+(start-match! 'bogus '() (free-play) #f #f #f)
+(tk-check "the refusal lands on the title" (screen) 'title-screen)
 (tk-assert "the title menu was rebuilt" (> (menu-count *current-menu*) 0))
 (tk-assert "the title will paint" *repaint-needed?*)
 (host-tap! "return")
-(tk-check "return on the rebuilt title answers" (screen) 'campaign)
+(tk-check "return on the rebuilt title answers" (screen) 'campaign-screen)
 
 ;; The cold-boot version: a bad --mode, the very first frames of the app.
 (host-reset!)
 (set! *host-boot-config* '((autostart . #t) (mode . "bogus")))
 (open-window! window-width window-height "cold-refused")
 (boot!)
-(tk-check "a refused cold boot lands on the title" (screen) 'title)
+(tk-check "a refused cold boot lands on the title" (screen) 'title-screen)
 (tk-assert "the cold-boot title has a menu" (> (menu-count *current-menu*) 0))
 (host-tap! "return")
-(tk-check "return on the cold-boot title answers" (screen) 'campaign)
+(tk-check "return on the cold-boot title answers" (screen) 'campaign-screen)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  menus honor held arrows                                                 ;;
@@ -344,7 +344,7 @@
 
 (boot-fresh!)
 (host-type! "return")             ; title -> the ladder (8 rungs)
-(tk-check "return opened the ladder" (screen) 'campaign)
+(tk-check "return opened the ladder" (screen) 'campaign-screen)
 (host-type! "down")               ; one move: the cursor to 1
 (host-clock! 16 12)               ; twelve more frames of the held key:
 (host-run-frames! 12)             ; DAS burns, then the repeats fire
@@ -354,10 +354,10 @@
 ;; One-shots stay one-shots: a held RETURN must not re-pick.
 (boot-fresh!)
 (host-type! "return")             ; title -> the ladder
-(tk-check "return opened the ladder" (screen) 'campaign)
+(tk-check "return opened the ladder" (screen) 'campaign-screen)
 (host-clock! 16 12)
 (host-run-frames! 12)
-(tk-assert "a held return does not re-pick" (eq? (screen) 'campaign))
+(tk-assert "a held return does not re-pick" (eq? (screen) 'campaign-screen))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the campaign ladder from a won rung                                     ;;
@@ -367,17 +367,17 @@
 
 (boot-fresh!)
 (host-tap! "return") (host-tap! "return")   ; ladder -> first rung
-(tk-check "the first rung starts" (screen) 'play)
+(tk-check "the first rung starts" (screen) 'play-screen)
 (win-now!)
 (host-tap! "return")
-(tk-check "a won rung's return starts the next challenge" (screen) 'play)
+(tk-check "a won rung's return starts the next challenge" (screen) 'play-screen)
 (tk-assert "the next match is live" (eq? (phase) 'playing))
 
 (boot-fresh!)
 (host-tap! "return") (host-tap! "return")
 (win-now!)
 (host-tap! "escape")
-(tk-check "esc on a won rung goes back" (screen) 'title)
+(tk-check "esc on a won rung goes back" (screen) 'title-screen)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the round trip — the shell still answers after a whole session          ;;
@@ -387,17 +387,48 @@
 
 (boot-fresh!)
 ;; Free play is the door the round trip takes: name it, do not count rows.
-(title-goto! 'free-play) (host-tap! "return") (host-tap! "return") (host-tap! "return")
-(tk-check "the first match starts" (screen) 'play)
+(title-goto! 'open-free-play) (host-tap! "return") (host-tap! "return") (host-tap! "return")
+(tk-check "the first match starts" (screen) 'play-screen)
 (play-until-over!)
 (host-tap! "escape")
-(tk-check "esc after game over reaches the title" (screen) 'title)
-(title-goto! 'free-play) (host-tap! "return")
-(tk-check "the mode screen reopens" (screen) 'mode)
+(tk-check "esc after game over reaches the title" (screen) 'title-screen)
+(title-goto! 'open-free-play) (host-tap! "return")
+(tk-check "the mode screen reopens" (screen) 'mode-screen)
 (host-tap! "return")
-(tk-check "the level picker reopens" (screen) 'level)
+(tk-check "the level picker reopens" (screen) 'level-screen)
 (host-tap! "return")
-(tk-check "a second match starts" (screen) 'play)
+(tk-check "a second match starts" (screen) 'play-screen)
 (tk-assert "the second match is live" (eq? (phase) 'playing))
+
+;; --------------------------------------------------------------------- ;;
+;;  one batch, one screen — the batch abort                          ;;
+;; --------------------------------------------------------------------- ;;
+
+;; A poll can carry several events. The first key that changes the screen
+;; ends the batch: `show-screen!` aborts the batch, so the rest of
+;; the poll belongs to the next screen's frame. Without the abort the second
+;; RETURN would be read by the ladder's screen and start a match in the very
+;; frame the ladder opened.
+(tk-section "one batch, one screen")
+
+(boot-fresh!)
+(host-press! "return")            ; title -> the ladder
+(host-press! "return")            ; must NOT reach the ladder's choose!
+(arcade-step!)
+(tk-check "a batch stops at the screen change" (screen) 'campaign-screen)
+
+;; The abort's guard belongs to the batch: armed by `with-batch-abort` around
+;; the event loop, disarmed outside it (so boot! and the tests' setup calls
+;; never abort — a screen change there has nothing to end).
+(tk-assert "no batch guard outside a frame" (= *batch-depth* 0))
+(let ((seen #f)
+      (real-menu-key menu-key!))
+  (set! menu-key! (lambda (key)
+                    (set! seen (= *batch-depth* 1))
+                    (real-menu-key key)))
+  (host-press! "down")
+  (arcade-step!)
+  (set! menu-key! real-menu-key)
+  (tk-assert "the batch guard is armed inside a frame" seen))
 
 (tk-report! "shell")

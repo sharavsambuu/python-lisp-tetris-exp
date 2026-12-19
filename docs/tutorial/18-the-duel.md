@@ -111,6 +111,9 @@ Two disciplines make the exchange honest:
 ## 18.4 The duel as a value
 
 ```scheme
+;; who took the fight: the left side, the right side, or nobody yet
+(define-variant winner (left-won) (right-won) (undecided))
+
 (define-record-type duel
   (wrap-duel left right winner)
   duel?
@@ -119,7 +122,7 @@ Two disciplines make the exchange honest:
   (winner duel-winner))
 ```
 
-Three fields, nothing else: the two matches and a winner-or-not. The
+Three fields, nothing else: the two matches and a `winner` variant. The
 duel is a value like the match is a value (chapter 5) — a replay can
 hold the whole fight, and the tests assert on it like any other field.
 

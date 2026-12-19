@@ -180,17 +180,17 @@
     ;; the hash table a repaint reads. A missing column or a `#f` slot
     ;; answers the English string — partial translations ship.
     (define (rebuild-cache!)
-      (let ((ht (make-hash-table eq?)))
+      (let ((table (make-hash-table eq?)))
         (srfi-1:for-each
          (lambda (row)
-           (hash-table-set! ht
+           (hash-table-set! table
                             (car row)
                             (if (< (+ *locale-index* 1) (length row))
                                 (or (list-ref row (+ *locale-index* 1))
                                     (cadr row))
                                 (cadr row))))
          *strings*)
-        (set! *lookup* ht)))
+        (set! *lookup* table)))
 
     (define (set-locale! code)
       (let loop ((specs locale-specs) (i 0))

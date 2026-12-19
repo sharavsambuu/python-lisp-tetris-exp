@@ -17,6 +17,36 @@
     ;; boundary when a long frame (or a fat test dt) crosses several.
     (define survival-garbage-interval-ms 8000)
 
+    ;; Bank the frame's milliseconds and run the gravity ticks they bought.
+    ;; The bank is written once, in both branches: a frame with no tick
+    ;; still banks its milliseconds.
+    (define (bank-and-fall state dt)
+      (let-values (((bank ticks)
+                    (advance-bank (game-gravity-bank state)
+                                  dt
+                                  (paced-interval (game-level state)
+                                                  (game-pace-multiplier state)))))
+        (if (= ticks 0)
+            (ok (game-with state gravity-bank: bank))
+            (result-map (gravity-ticks state ticks)
+                        (cut game-with <> gravity-bank: bank)))))
+
+    ;; Survival's weather, counted: how many 8-second boundaries of match
+    ;; clock this frame crossed — one garbage row each, and more than one
+    ;; when a long frame (or a fat test dt) spans several.
+    (define (survival-garbage-rows old-clock new-clock mode)
+      (variant-match mode
+        ((survival) (- (quotient new-clock survival-garbage-interval-ms)
+                       (quotient old-clock survival-garbage-interval-ms)))
+        (else 0)))
+
+    ;; Deliver the weather to a match that is still live: garbage is rain on
+    ;; a running world, never on a finished one.
+    (define (deliver-survival-garbage next-state rows)
+      (if (live-game next-state)
+          (receive-garbage next-state rows)
+          (ok next-state)))
+
     ;; One frame of world time. The bank is updated even when no tick is due,
     ;; so nothing accumulates out of sight — and the match's clock runs while
     ;; the phase is live, because an ultra is a race against exactly this
@@ -26,45 +56,30 @@
       (if (not (live-game state))
           (ok state)
           (let ((was-grounded (grounded? state)))
-            (let-values (((bank ticks)
-                          (advance-bank (game-gravity-bank state)
-                                        dt
-                                        (paced-interval (game-level state)
-                                                        (game-pace-multiplier state)))))
-              (result-bind
-               ;; The bank is written once, in both branches: a frame with
-               ;; no tick still banks its milliseconds.
-               (if (= ticks 0)
-                   (ok (game-with state gravity-bank: bank))
-                   (result-map (gravity-ticks state ticks)
-                               (cut game-with <> gravity-bank: bank)))
-               (lambda (s)
-                 (let* ((old-clock (game-elapsed-ms s))
-                        (new-clock (+ old-clock dt))
-                        (s-clocked (game-with s elapsed-ms: new-clock))
-                        (s-locked
-                         (if (grounded? s-clocked)
-                             (let ((lms (if was-grounded
-                                            (+ (game-lock-ms s-clocked) dt)
-                                            0)))
-                               (if (>= lms lock-delay-ms)
-                                   (lock-and-spawn (game-with s-clocked lock-ms: 0 lock-resets: 0))
-                                   (ok (game-with s-clocked lock-ms: lms))))
-                             (ok (game-with s-clocked lock-ms: 0)))))
-                   (result-bind
-                    (let ((garbage-rows
-                           (if (eq? (config-mode-tag (game-config s-clocked)) 'survival)
-                               (- (quotient new-clock survival-garbage-interval-ms)
-                                  (quotient old-clock survival-garbage-interval-ms))
-                               0)))
-                      (if (> garbage-rows 0)
-                          (result-bind s-locked
-                                       (lambda (s2)
-                                         (if (live-game s2)
-                                             (receive-garbage s2 garbage-rows)
-                                             (ok s2))))
-                          s-locked))
-                    announce-victory))))))))
+            (result-bind
+             (bank-and-fall state dt)
+             (lambda (stepped)
+               (let* ((old-clock (game-elapsed-ms stepped))
+                      (new-clock (+ old-clock dt))
+                      (clocked (game-with stepped elapsed-ms: new-clock))
+                      (locked-or-banked
+                       (if (grounded? clocked)
+                           (let ((lock-elapsed-ms (if was-grounded
+                                                      (+ (game-lock-ms clocked) dt)
+                                                      0)))
+                             (if (>= lock-elapsed-ms lock-delay-ms)
+                                 (lock-and-spawn (game-with clocked lock-ms: 0 lock-resets: 0))
+                                 (ok (game-with clocked lock-ms: lock-elapsed-ms))))
+                           (ok (game-with clocked lock-ms: 0))))
+                      (garbage-rows (survival-garbage-rows
+                                     old-clock new-clock
+                                     (config-mode (game-config clocked)))))
+                 (result-bind
+                  (if (> garbage-rows 0)
+                      (result-bind locked-or-banked
+                                   (cut deliver-survival-garbage <> garbage-rows))
+                      locked-or-banked)
+                  announce-victory)))))))
 
     ;; A restart keeps the recipe and the random stream: the config is the
     ;; match's own, the bag continues where it was — a replay is a new board
@@ -111,16 +126,16 @@
     ;; the piece's current height (a rotation into a wall), which is how the
     ;; planner tells an impossible placement from a bad one.
     (define (landing-row-at state x rot)
-      (let ((p (game-active-piece state)))
-        (if (not p)
+      (let ((piece (game-active-piece state)))
+        (if (not piece)
             #f
-            (let* ((name (piece-kind p))
+            (let* ((name (piece-kind piece))
                    (shape (piece-cells name rot))
-                   (b (game-board state)))
-              (if (not (shape-fits-at? b shape x (piece-y p)))
+                   (board (game-board state)))
+              (if (not (shape-fits-at? board shape x (piece-y piece)))
                   #f
-                  (let loop ((y (piece-y p)))
-                    (if (shape-fits-at? b shape x (+ y 1))
+                  (let loop ((y (piece-y piece)))
+                    (if (shape-fits-at? board shape x (+ y 1))
                         (loop (+ y 1))
                         y)))))))
 
@@ -147,41 +162,41 @@
     ;; `rows:` names the well's height (default `matrix-height`): the one
     ;; keyword this probe takes, so a caller reads `rows: 20` as the
     ;; board it is describing rather than a fifth bare number.
-    (define* (landing-row/from-heights shape x y hts (rows: rows matrix-height))
+    (define* (landing-row/from-heights shape x y heights (rows: rows matrix-height))
       (let loop ((cells shape) (best #f))
         (if (null? cells)
             (if (and best (>= best y)) best #f)
-            (let* ((c (car cells))
-                   (cand (- (- rows (vector-ref hts (+ x (car c))))
+            (let* ((cell (car cells))
+                   (cand (- (- rows (vector-ref heights (+ x (car cell))))
                             1
-                            (cdr c))))
+                            (cdr cell))))
               (loop (cdr cells)
                     (if (or (eq? best #f) (< cand best)) cand best))))))
 
-    (define (landing-row-for/from-heights state hts x rot)
-      (let ((p (game-active-piece state)))
-        (if (not p)
+    (define (landing-row-for/from-heights state heights x rot)
+      (let ((piece (game-active-piece state)))
+        (if (not piece)
             #f
-            (let* ((name (piece-kind p))
+            (let* ((name (piece-kind piece))
                    (shape (piece-cells name rot)))
-              (if (not (shape-fits-at? (game-board state) shape x (piece-y p)))
+              (if (not (shape-fits-at? (game-board state) shape x (piece-y piece)))
                   #f
-                  (landing-row/from-heights shape x (piece-y p) hts))))))
+                  (landing-row/from-heights shape x (piece-y piece) heights))))))
 
     ;; Where the piece would land, as cells — the ghost's shadow, from
     ;; precomputed heights. A piece that does not fit where it stands
     ;; (a transient the scan form never met, because it never asked)
     ;; draws no ghost rather than poisoning the arithmetic with #f.
-    (define (ghost-cells/from-heights state hts)
-      (let ((p (game-active-piece state)))
-        (if (not p)
+    (define (ghost-cells/from-heights state heights)
+      (let ((piece (game-active-piece state)))
+        (if (not piece)
             '()
-            (let ((landing (landing-row-for/from-heights state hts
-                                          (piece-x p)
-                                          (piece-rot p))))
+            (let ((landing (landing-row-for/from-heights state heights
+                                          (piece-x piece)
+                                          (piece-rot piece))))
               (if (eq? landing #f)
                   '()
-                  (cells-at (piece-kind p) (piece-rot p)
-                            (piece-x p)
+                  (cells-at (piece-kind piece) (piece-rot piece)
+                            (piece-x piece)
                             landing))))))
 

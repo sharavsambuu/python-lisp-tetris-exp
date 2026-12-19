@@ -14,6 +14,7 @@ comment in the code it governs.
 | [006](006-api-renames.md) | The exported API renames (`playing?`, `started-game`, `piece-*`, `game-*`) | all libraries |
 | [007](007-optional-features.md) | Optional features not adopted (SRFI 180 profile JSON, attract mode) | `conductor/`, `host/` |
 | [008](008-module-and-test-shape.md) | `include` parts, SRFI 64 test kit, generator-driven self-play | `presentation/`, `rules/`, `conductor/`, `tests/` |
+| [009](009-main-thread-frames.md) | Frames stay on the main thread — the SRFI 226 prompt became a raised sentinel | `conductor/arcade.scm`, `conductor/duel.scm`, `host/` |
 
 Open items deferred: the profile's JSON stays in Python (decision 007), and
 the attract-mode fiber stays optional (decision 007).

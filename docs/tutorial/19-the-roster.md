@@ -129,7 +129,8 @@ fixed seeds:
 (let ((w (duel-winner (self-play-with (persona-weights (persona-by-id 'wall))
                                       (weights 2.0 2.5 0.5 0.6 1.0)
                                       61 62))))
-  (assert "the wall's meeting is decided" (memq w '(left right))))
+  (assert "the wall's meeting is decided"
+          (or (equal? w (left-won)) (equal? w (right-won)))))
 ```
 
 Each meeting is its own top-level form, because a duel costs about

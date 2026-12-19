@@ -166,13 +166,24 @@ chain scales and gates the classic table through it:
   (b2b-halves policy-b2b-halves)
   (garbage-row policy-garbage-row))
 
-(define (scoring-policy-for mode-tag)
-  (case mode-tag
-    ((marathon) (make-scoring-policy 1 2 1 1 3 0))
-    ((sprint)   (make-scoring-policy 0 0 2 1 3 0))
-    ((ultra)    (make-scoring-policy 1 2 1 2 4 0))
-    ((cheese)   (make-scoring-policy 0 0 1 1 3 200))
-    (else (scoring-policy-for 'marathon))))
+;; one constant record per mode, built once at load
+(define marathon-policy (make-scoring-policy 1 2 1 1 3 0))
+(define sprint-policy   (make-scoring-policy 0 0 2 1 3 0))
+(define ultra-policy    (make-scoring-policy 1 2 1 2 4 0))
+(define cheese-policy   (make-scoring-policy 0 0 1 1 3 200))
+(define survival-policy (make-scoring-policy 1 2 1 1 3 0))
+(define zen-policy      (make-scoring-policy 0 0 1 1 3 0))
+
+;; the mode is the closed `mode` variant itself
+(define (scoring-policy-for mode)
+  (variant-match mode
+    ((marathon) marathon-policy)
+    ((sprint) sprint-policy)
+    ((ultra) ultra-policy)
+    ((cheese) cheese-policy)
+    ((survival) survival-policy)
+    ((zen) zen-policy)
+    (else marathon-policy)))
 ```
 
 The table *is* the design doc: sprint falls free and clears double; ultra's

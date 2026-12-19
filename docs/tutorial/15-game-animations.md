@@ -35,17 +35,18 @@ no animation objects, no scene graph, no callbacks:
 (define *shake-px* 0.0)
 (define *flash-rgb* #f)
 (define *flash-ms* 0)
-(define *clear-beam-rows* '())
-(define *clear-beam-ms* 0)
 (define *hold-pulse-ms* 0)
 (define *combo-popup-ms* 0)
-(define *combo-popup-kind* #f)
+(define *combo-popup-kind* #f)  ; a popup-kind: (combo-popup) or (b2b-popup)
+;; the per-side rails: one record per side (beam, meter, trail, flash)
+(define *left-rail* (make-fresh-rail))
+(define *right-rail* (make-fresh-rail))
 ```
 
 One step per frame decays them all, and it receives the *real* dt:
 
 ```scheme
-(define (view-fx-step! dt st)
+(define (view-fx-step! dt game)
   (set! *effect-seconds* (+ *effect-seconds* (/ dt 1000.0)))
   (set! *shake-px* (max 0.0 (* *shake-px* 0.85)))
   (set! *combo-popup-ms* (max 0 (- *combo-popup-ms* dt)))
@@ -65,24 +66,24 @@ The combo popup is the game's most complete animation — every trick in one
 block. Here it is, then the dissection:
 
 ```scheme
-(if (> *combo-popup-ms* 0)
-    (let* ((total (if (eq? *combo-popup-kind* 'b2b)
+(when (and (left-side? side) (> *combo-popup-ms* 0))
+    (let* ((b2b? (variant-match *combo-popup-kind*
+                   ((b2b-popup) #t)
+                   (else #f)))
+           (total (if b2b?
                       1100
                       (+ *combo-pop-ms* (* 100 (min 4 (- *combo-depth* 1))))))
-           (t (- 1.0 (/ *combo-popup-ms* total)))            ; progress 0..1
-           (pop (max 0.0 (- 1.0 (* t 5.0))))         ; first fifth: pop-in
-           (base (+ 20 (* 6 (min 4 (- *combo-depth* 1))))) ; the run's depth
+           (fade (- 1.0 (/ *combo-popup-ms* total)))          ; progress 0..1
+           (pop (max 0.0 (- 1.0 (* fade 5.0))))       ; first fifth: pop-in
+           (base (if b2b? 24 (+ 20 (* 6 (min 4 (- *combo-depth* 1))))))
            (size (min 44 (exact (round (* base (+ 1.0 (* 0.6 pop)))))))
-           (s (if (eq? *combo-popup-kind* 'b2b)
-                  (tr 'popup-b2b)
-                  (tr-fmt 'popup-combo *combo-depth*)))
-           (hot (if (eq? *combo-popup-kind* 'b2b) (color warn:) (color accent:)))
-           (rgb (mix-rgb '(16 16 24) hot (max 0.0 (- 1.0 (* t t))))) ; fade
+           (s (if b2b? (tr 'popup-b2b) (tr-fmt 'popup-combo *combo-depth*)))
+           (hot (if b2b? (color warn:) (color accent:)))
+           (rgb (mix-rgb '(16 16 24) hot (max 0.0 (- 1.0 (* fade fade))))) ; fade
            (x (centered-x (lay board-x:)
                           (* matrix-width (lay cell:))
                           s size)))
-      (draw-text! x (+ (lay board-y:) (cell-size) 4) s size rgb))
-    #f)
+      (draw-text! x (+ (lay board-y:) (cell-size) 4) s size rgb)))
 ```
 
 Every animation in the game answers the same four questions — read them off
@@ -91,12 +92,12 @@ the bindings:
 - **How long does it live?** `total` — 900ms for a combo, plus 100ms per
   link beyond the first, capped at four. A deeper run *stays* longer; the
   lifetime itself is part of the dose.
-- **How far along is it?** `t` — the fraction of life already spent. Every
+- **How far along is it?** `fade` — the fraction of life already spent. Every
   ease in the game is a function of this one number, never of frame count.
-- **How does it enter and leave?** `pop` is `1 - 5t` floored at zero: the
+- **How does it enter and leave?** `pop` is `1 - 5*fade` floored at zero: the
   type starts 1.6× its size and settles within the first fifth of the
   life — a *pop-in*, not a fade-in. The fade is the mirror image:
-  `(mix-rgb dark hot (1 - t²))` blends the color toward the veil's dark
+  `(mix-rgb dark hot (1 - fade²))` blends the color toward the veil's dark
   with a quadratic ease, so the exit accelerates. Enter fast, leave
   faster: feedback should be felt, not watched.
 - **What does the moment say?** The text comes from the locale table
@@ -115,11 +116,11 @@ paint branch — two animations where one serves. The build folds them into
 
 ```scheme
 (define (view-combo-pop! n)
-  (set! *combo-popup-kind* 'combo)
+  (set! *combo-popup-kind* (combo-popup))
   (set! *combo-depth* n)
   (set! *combo-popup-ms* (+ *combo-pop-ms* (* 100 (min 4 (- n 1))))))
 (define (view-b2b-pop!)
-  (set! *combo-popup-kind* 'b2b)
+  (set! *combo-popup-kind* (b2b-popup))
   (set! *combo-popup-ms* 1100))
 ```
 
@@ -164,13 +165,14 @@ player's eye. The loop repaints when *something happened* — and the rail
 answers when something is *still moving*:
 
 ```scheme
-(define (view-busy? st)
+(define (view-busy? game)
   (or (> *flash-ms* 0)
-      (> *clear-beam-ms* 0)
+      (rail-busy? *left-rail*)
+      (rail-busy? *right-rail*)
       (> *hold-pulse-ms* 0)
       (> *combo-popup-ms* 0)
-      (not (= *displayed-score* (game-score st)))
-      (and (danger-tint? st) (<= *danger-paint-ms* 0))))
+      (not (= *displayed-score* *ticker-target*))
+      (and (danger-tint? game) (<= *danger-paint-ms* 0))))
 ```
 
 Every rail timer appears here, or its animation freezes the moment the

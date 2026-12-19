@@ -50,23 +50,23 @@
     ;; the paint gate's only witness to a glide — the very trap chapter 16
     ;; names, one channel over (silence in the speaker forced a spokesman in
     ;; the paint gate, and the idle piece froze). The spokesman is `*repaint-needed?*`.
-    (define (command-outcome! r fallback)
-      (if (result-ok? r)
-          (begin (set! *repaint-needed?* #t) (ok-value r))
-          (begin (refusal-sfx! r) fallback)))
+    (define (command-outcome! result fallback)
+      (if (result-ok? result)
+          (begin (set! *repaint-needed?* #t) (ok-value result))
+          (begin (refusal-sfx! result) fallback)))
 
     ;; One polled event against the live match. This runs ONLY while the
     ;; phase is playing — a paused or finished match is a *decision point*,
     ;; and its keys go through `play-key!` instead. The state after the
     ;; event is the answer; held-key state lives in the host.
-    (define (apply-event! st ev)
-      (let ((type (cadr (assq type: ev))))
-        (case type
+    (define (apply-event! game event)
+      (let ((event-type (cadr (assq type: event))))
+        (case event-type
           ((quit)
            (quit!)
-           st)
+           game)
           ((key-down)
-           (let ((key (cadr (assq key: ev))))
+           (let ((key (cadr (assq key: event))))
              (match key
                ;; The toggles: the AI and the ghost are the player's.
                ("a"
@@ -74,58 +74,58 @@
                 (reset-ai!)
                 (sfx! "menu-move")
                 (set! *repaint-needed?* #t)   ; the toggle must show at once
-                st)
+                game)
                ("d"
                 (set! *director-enabled?* (not *director-enabled?*))
                 (set! *director-last-ms* 0)   ; a fresh turn of the cooldown
                 (sfx! "menu-move")
                 (set! *repaint-needed?* #t)   ; the toggle must show at once
-                st)
+                game)
                ("g"
                 (show-ghost! (not (show-ghost?)))
                 (sfx! "menu-move")
                 (set! *repaint-needed?* #t)   ; the ghost must show at once
-                st)
+                game)
                ;; Escape from a live match pauses rather than leaves — a
                ;; stray keypress should cost a keypress, not a game.
                ("escape"
                 (sfx! "pause")
                 (set! *repaint-needed?* #t)   ; the veil must paint this frame
-                (game-with st phase: (paused)))
+                (game-with game phase: (paused)))
                ("p"
                 (sfx! "pause")
                 (set! *repaint-needed?* #t)   ; the veil must paint this frame
-                (game-with st phase: (paused)))
+                (game-with game phase: (paused)))
                ("q"
                 (quit!)
-                st)
+                game)
                ;; Everything else goes through the keymap, once. The
                ;; blip, if any, is the journal's — the frame's drain
                ;; speaks for the move.
                (,_
-                (let ((cmd (key->command key)))
-                  (if cmd
-                      (command-outcome! (apply-command st cmd) st)
-                      st))))))
+                (let ((command (key->command key)))
+                  (if command
+                      (command-outcome! (apply-command game command) game)
+                      game))))))
           ((key-repeat)
            ;; The host says a key is still down. Only the repeatable
            ;; commands glide, and a repeat is the pump's *tick*, not a moment:
            ;; the move happens and the wage is paid, but nothing is journaled
            ;; (a blip every 40ms is a buzz, not feedback — the press already
            ;; spoke, and the paint gate has its own spokesman now).
-           (let ((key (cadr (assq key: ev))))
+           (let ((key (cadr (assq key: event))))
              (if (member key repeat-able)
-                 (let ((cmd (key->command key)))
-                   (if cmd
-                       (command-outcome! (apply-command st cmd loud: #f) st)
-                       st))
-                 st)))
-          (else st))))
+                 (let ((command (key->command key)))
+                   (if command
+                       (command-outcome! (apply-command game command loud: #f) game)
+                       game))
+                 game)))
+          (else game))))
 
-    (define (apply-events! st evs)
-      (if (null? evs)
-          st
-          (apply-events! (apply-event! st (car evs)) (cdr evs))))
+    (define (apply-events! game events)
+      (if (null? events)
+          game
+          (apply-events! (apply-event! game (car events)) (cdr events))))
     ;; The key a live match answers, by phase: steering keys while it runs,
     ;; the onward keys once it is a result. Reached from `result-step!` (a
     ;; paused or finished match is a decision point) — and a batch can carry
@@ -147,12 +147,12 @@
                       (if next
                           (start-match! (challenge-mode next)
                                         (challenge-options next)
-                                        'campaign next
+                                        (campaign-run) next
                                         (level-key (campaign-id *current-campaign*)
                                                    (challenge-id next))
                                         (+ 1 *campaign-level-index*))
-                          (show-screen! 'title (title-menu))))
-                    (show-screen! 'title (title-menu))))
+                          (show-screen! (title-screen) (title-menu))))
+                    (show-screen! (title-screen) (title-menu))))
                ("r"
                 ;; The replay round trip: config -> name -> options -> config.
                 ;; `config-mode->name` spells the name the *menus* use — a
@@ -164,8 +164,8 @@
                               (config-options (game-config *game*))
                               *match-origin* *current-challenge* *campaign-level-key* *campaign-level-index*))
                ("escape"
-                (show-screen! 'title (title-menu))
-                (sfx! "pause"))
+                (sfx! "pause")
+                (show-screen! (title-screen) (title-menu)))
                ("q" (quit!))
                (,_ #f)))
         ;; A paused match: resume, replay, or leave.
@@ -182,16 +182,16 @@
                 (set! *game* (ok-value (apply-command *game* (restart))))
                 (set! *outcome-recorded?* #f))
                ("escape"
-                (show-screen! 'title (title-menu))
-                (sfx! "pause"))
+                (sfx! "pause")
+                (show-screen! (title-screen) (title-menu)))
                ("q" (quit!))
                (,_ #f)))
         ;; A live match: the keymap owns it.
         (else
-         (let ((cmd (key->command key)))
-           (if cmd
+         (let ((command (key->command key)))
+           (if command
                (begin
-                 (set! *game* (command-outcome! (apply-command *game* cmd) *game*))
+                 (set! *game* (command-outcome! (apply-command *game* command) *game*))
                  (set! *repaint-needed?* #t))
                #f)))))
 
@@ -199,30 +199,38 @@
     ;; when the screen is neither `play` nor `duel` — a live match and a duel
     ;; route their keys through `play-key!` / `duel-key!` in their own frame.
     (define (dispatch-key! key)
-      (case *current-screen*
-        ((title) (menu-key! key))
-        ((campaign) (menu-key! key))
-        ((versus) (menu-key! key))
-        ((mode) (menu-key! key))
-        ((level) (menu-key-with-level! key))
-        (else #f)))
+      (variant-match *current-screen*
+        ((title-screen) (menu-key! key))
+        ((campaign-screen) (menu-key! key))
+        ((versus-screen) (menu-key! key))
+        ((mode-screen) (menu-key! key))
+        ((level-screen) (menu-key-with-level! key))
+        ((play-screen) #f)
+        ((duel-screen) #f)))
 
     ;; The host pumps key-repeat for held keys; the menus honor it for the
     ;; MOVEMENT keys only — a held RETURN must not start match after match,
     ;; and a held ESC must not fly back through every screen at once.
+    (define (menu-repeat! key)
+      (match key
+        ("up" (menu-key! key))
+        ("down" (menu-key! key))
+        (,_ #f)))
+
     (define (dispatch-repeat! key)
-      (case *current-screen*
-        ((title campaign versus mode)
-         (match key
-           ("up" (menu-key! key))
-           ("down" (menu-key! key))
-           (,_ #f)))
-        ((level)
+      (variant-match *current-screen*
+        ((title-screen) (menu-repeat! key))
+        ((campaign-screen) (menu-repeat! key))
+        ((versus-screen) (menu-repeat! key))
+        ((mode-screen) (menu-repeat! key))
+        ((level-screen)
          (match key
            ("left" (menu-key-with-level! key))
            ("right" (menu-key-with-level! key))
            ("up" (menu-key-with-level! key))
            ("down" (menu-key-with-level! key))
            (,_ #f)))
-        (else #f)))
+        ((play-screen) #f)
+        ((duel-screen) #f)))
+
 )

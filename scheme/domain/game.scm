@@ -88,28 +88,28 @@
     ;; Phase questions, answered by dispatch and never by reaching into a
     ;; tag: the library scope sees only its imports, and the matcher is the
     ;; evaluator's own.
-    (define (playing? s)
-      (variant-match (game-phase s)
+    (define (playing? game)
+      (variant-match (game-phase game)
         ((playing) #t)
         (else #f)))
 
-    (define (over? s)
-      (variant-match (game-phase s)
+    (define (over? game)
+      (variant-match (game-phase game)
         ((over) #t)
         (else #f)))
 
-    (define (won? s)
-      (variant-match (game-phase s)
+    (define (won? game)
+      (variant-match (game-phase game)
         ((won) #t)
         (else #f)))
 
-    (define (paused? s)
-      (variant-match (game-phase s)
+    (define (paused? game)
+      (variant-match (game-phase game)
         ((paused) #t)
         (else #f)))
 
-    (define (title? s)
-      (variant-match (game-phase s)
+    (define (title? game)
+      (variant-match (game-phase game)
         ((title) #t)
         (else #f)))
 
@@ -184,61 +184,70 @@
       (journal game-journal))
 
     ;; The updater: every field defaults to the current value. A transition
-    ;; says what changed and nothing more.
-    (define (game-with s . kvs)
+    ;; says what changed and nothing more. This is the one function that
+    ;; reads all eighteen fields, so its locals are named after them.
+    (define (game-with game . kvs)
       (if (null? kvs)
-          s
-          (let ((p (game-phase s)) (b (game-board s)) (a (game-active-piece s))
-                (h (game-hold s)) (c (game-hold-available? s)) (g (game-bag s))
-                (sc (game-score s)) (ln (game-lines s)) (lv (game-level s))
-                (bk (game-gravity-bank s)) (cf (game-config s)) (co (game-combo s))
-                (bb (game-back-to-back? s)) (cl (game-elapsed-ms s)) (pc (game-pace-multiplier s))
-                (lms (game-lock-ms s)) (lr (game-lock-resets s))
-                (j (game-journal s)))
+          game
+          (let ((phase (game-phase game)) (board (game-board game))
+                (piece (game-active-piece game))
+                (hold (game-hold game)) (hold-available? (game-hold-available? game))
+                (bag (game-bag game))
+                (score (game-score game)) (lines (game-lines game))
+                (level (game-level game))
+                (gravity-bank (game-gravity-bank game))
+                (config (game-config game)) (combo (game-combo game))
+                (back-to-back? (game-back-to-back? game))
+                (elapsed-ms (game-elapsed-ms game))
+                (pace-multiplier (game-pace-multiplier game))
+                (lock-ms (game-lock-ms game)) (lock-resets (game-lock-resets game))
+                (journal (game-journal game)))
             (let loop ((rest kvs))
               (cond
                 ((null? rest)
-                 (make-game p b a h c g sc ln lv bk cf co bb cl pc lms lr j))
+                 (make-game phase board piece hold hold-available? bag score lines
+                            level gravity-bank config combo back-to-back?
+                            elapsed-ms pace-multiplier lock-ms lock-resets journal))
                 ((null? (cdr rest))
                  ;; A keyword without a value is a caller typo, named rather
                  ;; than a raw `cadr` crash.
                  (raise (list "game-with: keyword without a value" (car rest))))
                 (else
-                 (let ((k (car rest)) (v (cadr rest)))
-                   (case k
-                     ((elapsed-ms:) (set! cl v))
-                     ((gravity-bank:) (set! bk v))
-                     ((active-piece:) (set! a v))
-                     ((board:) (set! b v))
-                     ((journal:) (set! j v))
-                     ((lock-ms:) (set! lms v))
-                     ((lock-resets:) (set! lr v))
-                     ((phase:) (set! p v))
-                     ((hold:) (set! h v))
-                     ((hold-available?:) (set! c v))
-                     ((bag:) (set! g v))
-                     ((score:) (set! sc v))
-                     ((lines:) (set! ln v))
-                     ((level:) (set! lv v))
-                     ((config:) (set! cf v))
-                     ((combo:) (set! co v))
-                     ((back-to-back?:) (set! bb v))
-                     ((pace-multiplier:) (set! pc v))
-                     (else (error "game-with: unknown keyword" k)))
+                 (let ((keyword (car rest)) (value (cadr rest)))
+                   (case keyword
+                     ((elapsed-ms:) (set! elapsed-ms value))
+                     ((gravity-bank:) (set! gravity-bank value))
+                     ((active-piece:) (set! piece value))
+                     ((board:) (set! board value))
+                     ((journal:) (set! journal value))
+                     ((lock-ms:) (set! lock-ms value))
+                     ((lock-resets:) (set! lock-resets value))
+                     ((phase:) (set! phase value))
+                     ((hold:) (set! hold value))
+                     ((hold-available?:) (set! hold-available? value))
+                     ((bag:) (set! bag value))
+                     ((score:) (set! score value))
+                     ((lines:) (set! lines value))
+                     ((level:) (set! level value))
+                     ((config:) (set! config value))
+                     ((combo:) (set! combo value))
+                     ((back-to-back?:) (set! back-to-back? value))
+                     ((pace-multiplier:) (set! pace-multiplier value))
+                     (else (error "game-with: unknown keyword" keyword)))
                    (loop (cddr rest)))))))))
 
     ;; Journal one event, newest first.
-    (define (with-event s ev)
-      (game-with s journal: (cons ev (game-journal s))))
+    (define (with-event game event)
+      (game-with game journal: (cons event (game-journal game))))
 
     ;; Journal several, preserving their order.
-    (define (with-events s evs)
-      (game-with s journal: (append (reverse evs) (game-journal s))))
+    (define (with-events game events)
+      (game-with game journal: (append (reverse events) (game-journal game))))
 
     ;; The state as seen after the consumer has read the journal: the paper
     ;; trail is emptied without touching a single other field.
-    (define (journal-drained s)
-      (game-with s journal: '()))
+    (define (journal-drained game)
+      (game-with game journal: '()))
 
     ;; A new game under a match recipe. The optional keyword parameters are
     ;; the whole difficulty surface of the game: the seed (a test's handle on
@@ -291,18 +300,20 @@
     ;; announced like every other death. The boot (started-game) and every
     ;; lock and hold in the rules layer come through here, so top-out has
     ;; exactly one definition.
-    (define (spawn-into state name bag)
-      (let ((p (make-piece name (spawn-x-for name) spawn-y 0)))
-        (if (cells-fit? (game-board state)
+    (define (spawn-into game name bag)
+      (let ((piece (make-piece name (spawn-x-for name) spawn-y 0)))
+        (if (cells-fit? (game-board game)
                         (cells-at name 0 (spawn-x-for name) spawn-y))
-            (ok (with-event (game-with state active-piece: p bag: bag
+            (ok (with-event (game-with game active-piece: piece bag: bag
                                        lock-ms: 0 lock-resets: 0)
                             (spawned name)))
-            (if (eq? (config-mode-tag (game-config state)) 'zen)
-                (ok (with-event (game-with state board: (make-board) active-piece: p bag: bag
+            (if (variant-match (config-mode (game-config game))
+                  ((zen) #t)
+                  (else #f))
+                (ok (with-event (game-with game board: (make-board) active-piece: piece bag: bag
                                            lock-ms: 0 lock-resets: 0)
                                 (spawned name)))
-                (ok (with-event (game-with state active-piece: p bag: bag phase: (over)
+                (ok (with-event (game-with game active-piece: piece bag: bag phase: (over)
                                            lock-ms: 0 lock-resets: 0)
                                 (game-over)))))))
 
@@ -310,16 +321,16 @@
     ;; the tests use to skip the title screen. The boot obeys the one spawn
     ;; law above — a full cheese well boots as a match already lost.
     (define (started-game . args)
-      (let ((g (apply new-game args)))
-        (let-values (((piece bag) (bag-next (game-bag g))))
-          (let ((s (result-unwrap-or (spawn-into (game-with g journal: '()) piece bag) g)))
+      (let ((game (apply new-game args)))
+        (let-values (((piece bag) (bag-next (game-bag game))))
+          (let ((spawned (result-unwrap-or (spawn-into (game-with game journal: '()) piece bag) game)))
             ;; spawn-into keeps the phase it is handed (in the pipeline
             ;; that is already `playing`); a boot hands it `title`, and a
             ;; boot that fit is a match already falling.
-            (if (over? s) s (game-with s phase: (playing)))))))
+            (if (over? spawned) spawned (game-with spawned phase: (playing)))))))
 
     ;; make-bag plumbing: the seed in, a queue plus the next seed out.
     (define (make-bag-into seed)
-      (let ((st (make-bag seed)))
-        (values (bag-queue st) (bag-seed st)))))
+      (let ((bag (make-bag seed)))
+        (values (bag-queue bag) (bag-seed bag)))))
 )

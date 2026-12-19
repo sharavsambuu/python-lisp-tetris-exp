@@ -15,8 +15,13 @@ pipelines only), 241 (`match`).
 - **SRFI 197 `chain` in hot paths** — a `chain` step pays its macro
   expansion on every call (~0.7 ms against ~0.03 ms of plain arithmetic in
   the per-cell pixel math).
-- **SRFI 226 inside pure libraries** — continuations/prompts are an edge
-  tool only.
+- **SRFI 226** — not used at all. A prompt was the frame's batch abort for
+  one session (W7-01), but in shslisp 0.3.2 `call-with-continuation-prompt`
+  runs its thunk on a fresh Python thread (the cooperative fiber), and SDL
+  requires the window's video calls on the thread that created the window:
+  the window went "Not Responding". The batch abort is a raised sentinel
+  again (decision 009); continuations/prompts stay an edge tool that this
+  edge cannot use.
 - **`delay` / `force` / `memoize` for the hot caches** — memoize is
   unbounded; the caches that need a bound (board rects, heights, fit
   sizes) keep their own capacities.

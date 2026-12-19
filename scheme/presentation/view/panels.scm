@@ -26,8 +26,8 @@
                          (if (null? ls) m (scan (cdr ls) (min m (cdr (car ls)))))))
                 (max-x (let scan ((ls cells) (m 0))
                          (if (null? ls) m (scan (cdr ls) (max m (car (car ls)))))))
-                (norm (map (lambda (c)
-                             (cons (- (car c) min-x) (- (cdr c) min-y)))
+                (norm (map (lambda (cell)
+                             (cons (- (car cell) min-x) (- (cdr cell) min-y)))
                            cells)))
            (cons name (cons (+ (- max-x min-x) 1) norm))))
        piece-names))
@@ -43,18 +43,18 @@
              (cells (cdr entry))
              (s (- mini 1))
              (x (- cx (quotient (* w mini) 2))))
-        (for-each (lambda (c)
-                    (draw-rect! (+ x (* (car c) mini))
-                                (+ y (* (cdr c) mini))
+        (for-each (lambda (cell)
+                    (draw-rect! (+ x (* (car cell) mini))
+                                (+ y (* (cdr cell) mini))
                                 s s rgb))
                   cells)))
 
-    (define (draw-hold! st)
+    (define (draw-hold! game)
       (draw-panel! (lay left-x:) (tr 'hud-hold))
       ;; The held piece itself, in its own color, centered in the slot —
       ;; and a swap lights the *shape* up, then the pulse decays, so the
       ;; player's eye lands where the state changed.
-      (let ((name (game-hold st)))
+      (let ((name (game-hold game)))
         (if name
             (draw-preview! name
                            (+ (lay left-x:) (quotient (lay panel-w:) 2))
@@ -67,14 +67,14 @@
                                (piece-color name)))
             #f)))
 
-    (define (draw-next! st)
+    (define (draw-next! game)
       (draw-panel! (lay right-x:) (tr 'hud-next))
       ;; The queue as three real pieces, each centered on the panel's
       ;; midline — the same cells the board will spawn, in the colors it
       ;; will spawn them in. The midline read is hoisted; the loop body is
       ;; one table lookup, one quotient and four seam crossings.
       (let ((cx (+ (lay right-x:) (quotient (lay panel-w:) 2))))
-        (let loop ((names (generator->list (gtake (bag-generator (game-bag st)) 3)))
+        (let loop ((names (generator->list (gtake (bag-generator (game-bag game)) 3)))
                    (i 0))
           (if (null? names)
               #f
@@ -86,50 +86,50 @@
                                (piece-color (car names)))
                 (loop (cdr names) (+ i 1)))))))
 
-    (define (draw-stats! st)
-      (let ((x (lay left-x:))
-            (cfg (game-config st)))
-        (draw-text! x 268 (mode-title (mode-label cfg)) 18 (color accent:))
-        (draw-text! x 300 (tr 'hud-score) 18 (color dim:))
+    (define (draw-stats! game)
+      (let ((panel-x (lay left-x:))
+            (config (game-config game)))
+        (draw-text! panel-x 268 (mode-title (mode-label config)) 18 (color accent:))
+        (draw-text! panel-x 300 (tr 'hud-score) 18 (color dim:))
         ;; The ticker's value, not the record's — a big clear rolls up
         ;; instead of snapping, and the busy flag keeps frames coming
         ;; until it lands.
-        (draw-text! x 324 (number->string *displayed-score*) 28 (color text:))
-        (draw-text! x 372 (tr 'hud-lines) 18 (color dim:))
-        (draw-text! x 396 (number->string (game-lines st)) 28 (color text:))
-        (draw-text! x 444 (tr 'hud-level) 18 (color dim:))
-        (draw-text! x 468 (number->string (game-level st)) 28 (color text:))
+        (draw-text! panel-x 324 (number->string *displayed-score*) 28 (color text:))
+        (draw-text! panel-x 372 (tr 'hud-lines) 18 (color dim:))
+        (draw-text! panel-x 396 (number->string (game-lines game)) 28 (color text:))
+        (draw-text! panel-x 444 (tr 'hud-level) 18 (color dim:))
+        (draw-text! panel-x 468 (number->string (game-level game)) 28 (color text:))
         ;; The mode's own gauge: each way to play shows the number it is
         ;; played against — the ultra's countdown, the sprint's target, the
         ;; cheese's remaining dig.
-        (variant-match (config-mode cfg)
+        (variant-match (config-mode config)
           ((ultra)
-           (draw-text-fit! x 530
+           (draw-text-fit! panel-x 530
                            (tr-fmt 'hud-time
-                                   (time-remaining (game-elapsed-ms st) cfg))
+                                   (time-remaining (game-elapsed-ms game) config))
                            22 (color warn:)
-                           (- window-width x 8)))
+                           (- window-width panel-x 8)))
           ((sprint)
-           (draw-text-fit! x 530
+           (draw-text-fit! panel-x 530
                            (tr-fmt 'hud-target
-                                   (game-lines st)
-                                   (config-target-lines cfg))
+                                   (game-lines game)
+                                   (config-target-lines config))
                            22 (color accent:)
-                           (- window-width x 8)))
+                           (- window-width panel-x 8)))
           ((cheese)
-           (draw-text-fit! x 530
+           (draw-text-fit! panel-x 530
                            (tr-fmt 'hud-garbage
-                                   (garbage-count (game-board st)))
+                                   (garbage-count (game-board game)))
                            22 (color warn:)
-                           (- window-width x 8)))
+                           (- window-width panel-x 8)))
           (else #f))
         ;; The scoring chain, while it runs — under the NEXT panel.
         (let ((rx (+ (lay right-x:) 8)))
-          (when (> (game-combo st) 0) (draw-text-fit! rx 268
-                              (tr-fmt 'hud-combo (game-combo st))
+          (when (> (game-combo game) 0) (draw-text-fit! rx 268
+                              (tr-fmt 'hud-combo (game-combo game))
                               20 (color accent:)
                               (- window-width rx 8)))
-          (if (game-back-to-back? st)
+          (if (game-back-to-back? game)
               (draw-text-fit! rx 296 (tr 'hud-b2b) 18 (color warn:)
                               (- window-width rx 8))
               #f))))
@@ -159,23 +159,53 @@
       ;; fight ignores — and its own width: the player's panel ends where
       ;; the opponent's well begins, so a long Mongolian label must shrink,
       ;; not paint across the right board.
-      (let ((x (+ (lay right-x:) 8))
+      (let ((panel-x (+ (lay right-x:) 8))
             (duel-rows? (not (eq? rows command->key))))
-        (draw-text! x 330 (tr 'hud-keys) 16 (color dim:))
-        (let loop ((ls rows) (i 0))
-          (if (null? ls)
+        (draw-text! panel-x 330 (tr 'hud-keys) 16 (color dim:))
+        (let loop ((remaining rows) (i 0))
+          (if (null? remaining)
               #f
               (begin
-                (draw-text-fit! x (+ 356 (* i 22))
-                                (string-append (car (car ls))
+                (draw-text-fit! panel-x (+ 356 (* i 22))
+                                (string-append (car (car remaining))
                                                " "
-                                               (tr (car (cdr (car ls)))))
+                                               (tr (car (cdr (car remaining)))))
                                 16
                                 (color dim:)
                                 (if duel-rows?
-                                    (- (lay duel-board-x:) x 8)
-                                    (- window-width x 8)))
-                (loop (cdr ls) (+ i 1)))))))
+                                    (- (lay duel-board-x:) panel-x 8)
+                                    (- window-width panel-x 8)))
+                (loop (cdr remaining) (+ i 1)))))))
+
+    ;; The overlay's total height: each line takes its type size plus
+    ;; breathing room (14), so a tall title and a small hint each take the
+    ;; space their own type asks for.
+    (define (overlay-height lines)
+      (let sum ((remaining lines) (total 0))
+        (if (null? remaining)
+            total
+            (sum (cdr remaining) (+ total (cadr (car remaining)) 14)))))
+
+    ;; One overlay line at `y`: its backing bar when it is the cursor line
+    ;; (the "> " mark), then the text, fitted to the window and centred.
+    (define (draw-overlay-line! spec y fit-width)
+      (let* ((text (car spec))
+             (size (cadr spec))
+             ;; Fit first, then centre at the FITTED size — a centre
+             ;; measured at base size lands off-centre (or negative) once
+             ;; the type shrinks to fit.
+             (fitted-size (fit-size text size (- fit-width 16)))
+             (centered (centered-x 0 fit-width text fitted-size))
+             (active? (and (>= (string-length text) 2)
+                           (string=? (substring text 0 2) "> "))))
+        (when active?
+          (let* ((bar-w (min (- fit-width 32) 440))
+                 (bar-x (max 16 (quotient (- fit-width bar-w) 2))))
+            (draw-rect! bar-x (- y 3) bar-w (+ size 6) (color panel:))))
+        (when (> (string-length text) 0)
+          (draw-text-fit! centered y text size
+                          (if active? (color accent:) (color text:))
+                          (- fit-width 16)))))
 
     (define (draw-overlay-sized! width height lines)
       ;; The veil covers the whole window and every line centres in the
@@ -184,33 +214,14 @@
       ;; the type size plus breathing room, so a tall title and a small
       ;; hint each take the space their own type asks for.
       (draw-rect! 0 0 width height '(10 10 16))
-      (let ((total (let sum ((ls lines) (h 0))
-                     (if (null? ls)
-                         h
-                         (sum (cdr ls)
-                              (+ h (car (cdr (car ls))) 14)))))
-            (w width))
-        (let loop ((ls lines)
-                   (y (max 24 (quotient (- height total) 2))))
-          (if (null? ls)
+      (let ((fit-width width))
+        (let loop ((remaining lines)
+                   (y (max 24 (quotient (- height (overlay-height lines)) 2))))
+          (if (null? remaining)
               #f
-              (let* ((spec (car ls))
-                     (s (car spec))
-                     (size (car (cdr spec)))
-                     ;; Fit first, then centre at the FITTED size — a
-                     ;; centre measured at base size lands off-centre
-                     ;; (or negative) once the type shrinks to fit.
-                     (sz (fit-size s size (- w 16)))
-                     (x (centered-x 0 w s sz))
-                     (active? (and (>= (string-length s) 2)
-                                   (string=? (substring s 0 2) "> "))))
-                (when active? (let* ((bar-w (min (- w 32) 440))
-                           (bar-x (max 16 (quotient (- w bar-w) 2))))
-                      (draw-rect! bar-x (- y 3) bar-w (+ size 6) (color panel:))))
-                (when (> (string-length s) 0) (draw-text-fit! x y s size
-                                    (if active? (color accent:) (color text:))
-                                    (- w 16)))
-                (loop (cdr ls) (+ y size 14)))))))
+              (begin
+                (draw-overlay-line! (car remaining) y fit-width)
+                (loop (cdr remaining) (+ y (cadr (car remaining)) 14)))))))
 
     ;; The solo screens keep the 640px window's shape. The duel passes its
     ;; own width: the window is 1088 there, and a veil that stopped at 640

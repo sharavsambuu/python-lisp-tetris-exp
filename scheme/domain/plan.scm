@@ -72,27 +72,28 @@
         (make-weights cleared holes bumpiness wells attack roof)))
 
     ;; The smallest column height — the *cleared* height of a profile.
-    (define (min-of v)
-      (let loop ((i 1) (m (vector-ref v 0)))
-        (if (>= i (vector-length v))
-            m
-            (loop (+ i 1) (min m (vector-ref v i))))))
+    (define (min-of heights)
+      (let loop ((i 1) (lowest (vector-ref heights 0)))
+        (if (>= i (vector-length heights))
+            lowest
+            (loop (+ i 1) (min lowest (vector-ref heights i))))))
 
     ;; The tallest column — how high the next piece has to climb.
-    (define (roofline v)
-      (let loop ((i 1) (m (vector-ref v 0)))
-        (if (>= i (vector-length v))
-            m
-            (loop (+ i 1) (max m (vector-ref v i))))))
+    (define (roofline heights)
+      (let loop ((i 1) (tallest (vector-ref heights 0)))
+        (if (>= i (vector-length heights))
+            tallest
+            (loop (+ i 1) (max tallest (vector-ref heights i))))))
 
     ;; Total rise between neighbouring columns — a flat top clears rows.
-    (define (bumpiness v)
-      (let ((n (vector-length v)))
-        (let loop ((i 1) (b 0))
-          (if (>= i n)
-              b
+    (define (bumpiness heights)
+      (let ((columns (vector-length heights)))
+        (let loop ((i 1) (total 0))
+          (if (>= i columns)
+              total
               (loop (+ i 1)
-                    (+ b (abs (- (vector-ref v (- i 1)) (vector-ref v i)))))))))
+                    (+ total (abs (- (vector-ref heights (- i 1))
+                                     (vector-ref heights i)))))))))
 
     ;; A column lower than both neighbours is a well; its depth is what has
     ;; to be filled. This is the term that saves an AI: every placement adds
@@ -100,25 +101,25 @@
     ;; lands — nothing in it rewards filling a low column. The well term
     ;; does, and without it one early gap becomes an unfillable tomb.
     (define (well-depth heights i rows)
-      (let* ((n (vector-length heights))
-             (h (vector-ref heights i))
+      (let* ((columns (vector-length heights))
+             (height (vector-ref heights i))
              (left (if (= i 0) rows (vector-ref heights (- i 1))))
-             (right (if (= i (- n 1)) rows (vector-ref heights (+ i 1)))))
-        (if (and (< h left) (< h right))
-            (- (min left right) h)
+             (right (if (= i (- columns 1)) rows (vector-ref heights (+ i 1)))))
+        (if (and (< height left) (< height right))
+            (- (min left right) height)
             0)))
 
     (define (wells-sum heights rows)
-      (let ((n (vector-length heights)))
-        (let loop ((i 0) (s 0))
-          (if (>= i n)
-              s
-              (loop (+ i 1) (+ s (well-depth heights i rows)))))))
+      (let ((columns (vector-length heights)))
+        (let loop ((i 0) (total 0))
+          (if (>= i columns)
+              total
+              (loop (+ i 1) (+ total (well-depth heights i rows)))))))
 
-    ;; One copy of the profile with column `col` raised to at least `h`.
-    (define (raise-copy hs col h)
-      (let ((out (vector-copy hs)))
-        (vector-set! out col (max (vector-ref out col) h))
+    ;; One copy of the profile with column `col` raised to at least `height`.
+    (define (raise-copy heights col height)
+      (let ((out (vector-copy heights)))
+        (vector-set! out col (max (vector-ref out col) height))
         out))
 
     ;; The raised profile in ONE allocation: copy once, raise each block's
@@ -128,27 +129,27 @@
     ;; between a quiet frame and a hitch.
     (define (raised-profile heights cells x ly rows)
       (let ((out (vector-copy heights)))
-        (let loop ((cs cells))
-          (if (null? cs)
+        (let loop ((remaining cells))
+          (if (null? remaining)
               out
-              (let* ((c (car cs))
-                     (col (+ x (car c)))
-                     (h (- rows (+ ly (cdr c)))))
-                (if (> h (vector-ref out col))
-                    (vector-set! out col h))
-                (loop (cdr cs)))))))
+              (let* ((cell (car remaining))
+                     (col (+ x (car cell)))
+                     (height (- rows (+ ly (cdr cell)))))
+                (if (> height (vector-ref out col))
+                    (vector-set! out col height))
+                (loop (cdr remaining)))))))
 
     ;; Each block of the piece raises its own column. `cells` are `(dx . dy)`
     ;; pairs from the piece origin, with y increasing *downward*, so a
     ;; block's height in its column is `rows - y`.
     (define (raised-heights heights cells x ly rows)
-      (let loop ((cs cells) (hs heights))
-        (if (null? cs)
-            hs
-            (let* ((c (car cs))
-                   (col (+ x (car c)))
-                   (h (- rows (+ ly (cdr c)))))
-              (loop (cdr cs) (raise-copy hs col h))))))
+      (let loop ((remaining cells) (profile heights))
+        (if (null? remaining)
+            profile
+            (let* ((cell (car remaining))
+                   (col (+ x (car cell)))
+                   (height (- rows (+ ly (cdr cell)))))
+              (loop (cdr remaining) (raise-copy profile col height))))))
 
     ;; Holes this placement buries: in each column the piece touches, the
     ;; gap between the piece's lowest block and the top of the existing
@@ -156,24 +157,25 @@
     ;; so only the *new* ones matter.) The piece scans once into a
     ;; lowest-row-per-column vector.
     (define (new-holes-count heights cells x ly rows)
-      (let ((n (vector-length heights))
+      (let ((columns (vector-length heights))
             (low (make-vector (vector-length heights) -1)))
-        (let fill ((cs cells))
-          (if (null? cs)
+        (let fill ((remaining cells))
+          (if (null? remaining)
               #f
-              (let* ((c (car cs))
-                     (col (+ x (car c)))
-                     (r (+ ly (cdr c))))
-                (vector-set! low col (max (vector-ref low col) r))
-                (fill (cdr cs)))))
-        (let loop ((i 0) (n2 0))
-          (if (>= i n)
-              n2
-              (let ((rlo (vector-ref low i)))
-                (if (< rlo 0)
-                    (loop (+ i 1) n2)
+              (let* ((cell (car remaining))
+                     (col (+ x (car cell)))
+                     (row (+ ly (cdr cell))))
+                (vector-set! low col (max (vector-ref low col) row))
+                (fill (cdr remaining)))))
+        (let loop ((i 0) (hole-count 0))
+          (if (>= i columns)
+              hole-count
+              (let ((lowest-row (vector-ref low i)))
+                (if (< lowest-row 0)
+                    (loop (+ i 1) hole-count)
                     (let ((top (- rows (vector-ref heights i))))
-                      (loop (+ i 1) (+ n2 (max 0 (- top rlo 1)))))))))))
+                      (loop (+ i 1)
+                            (+ hole-count (max 0 (- top lowest-row 1)))))))))))
 
     ;; The rows this placement completes outright. A row is complete when
     ;; every column reaches it, so the count is exactly the rise of the
@@ -204,7 +206,7 @@
     ;; Higher is better. One allocation per call (the raised profile);
     ;; the roof term prices the tallest column when the weights carry a
     ;; sixth dial.
-    (define (placement-score ws heights cells x ly rows)
+    (define (placement-score weights heights cells x ly rows)
       (let* ((raised (raised-profile heights cells x ly rows))
              (cleared (min-of raised))
              (holes (new-holes-count heights cells x ly rows))
@@ -212,10 +214,10 @@
         ;; The shape of the judgment: rewards on one side, penalties on
         ;; the other. `attack` is the persona's appetite — a high weight
         ;; buys rows this piece, at the price the penalties name.
-        (- (+ (* (w-cleared ws) cleared)
-              (* (w-attack ws) attack))
-           (+ (* (w-holes ws) holes)
-              (* (w-bumpiness ws) (bumpiness raised))
-              (* (w-wells ws) (wells-sum raised rows))
-              (* (w-roof ws) (roofline raised)))))))
+        (- (+ (* (w-cleared weights) cleared)
+              (* (w-attack weights) attack))
+           (+ (* (w-holes weights) holes)
+              (* (w-bumpiness weights) (bumpiness raised))
+              (* (w-wells weights) (wells-sum raised rows))
+              (* (w-roof weights) (roofline raised)))))))
 )

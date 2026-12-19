@@ -20,6 +20,7 @@
           (srfi 152)
           (tetris geometry) (tetris board) (tetris bag))
   (export mode-names
+          marathon sprint ultra cheese survival zen
           config-mode
           config-starting-level
           config-target-lines
@@ -27,7 +28,6 @@
           config-cheese-rows
           default-config
           config-from
-          config-mode-tag
           cheese-config?
           config-mode->name
           config-options
@@ -87,12 +87,12 @@
         ;; true on the first read — an instant win.
         (cheese-rows     (1 20))))
 
-    (define (option-setter k)
-      (case k
-        ((starting-level) (lambda (c v) (config-with c starting-level: v)))
-        ((target-lines)   (lambda (c v) (config-with c target-lines: v)))
-        ((time-limit)     (lambda (c v) (config-with c time-limit: v)))
-        ((cheese-rows)    (lambda (c v) (config-with c cheese-rows: v)))
+    (define (option-setter key)
+      (case key
+        ((starting-level) (lambda (config value) (config-with config starting-level: value)))
+        ((target-lines)   (lambda (config value) (config-with config target-lines: value)))
+        ((time-limit)     (lambda (config value) (config-with config time-limit: value)))
+        ((cheese-rows)    (lambda (config value) (config-with config cheese-rows: value)))
         (else #f)))
 
     (define (unknown-mode-error name)
@@ -115,38 +115,38 @@
 
     ;; One option's value, checked against its bound. Out of range is a typo,
     ;; and a typo is named.
-    (define (checked-option c k v)
-      (let ((limits (assq k option-limits)))
+    (define (checked-option config key value)
+      (let ((limits (assq key option-limits)))
         (cond ((not limits)
-               (raise (list "unknown mode option" k
+               (raise (list "unknown mode option" key
                             (string-append "try one of: "
                                            (string-join (map symbol->string
                                                              (map car option-limits))
                                                         ", ")))))
-              ((not (and (exact? v) (integer? v)))
-               (raise (list "mode option expects an exact integer" k v)))
+              ((not (and (exact? value) (integer? value)))
+               (raise (list "mode option expects an exact integer" key value)))
               (else
-               (let ((lo (car (cadr limits))) (hi (cadr (cadr limits))))
-                 (if (and (>= v lo) (<= v hi))
-                     ((option-setter k) c v)
-                     (raise (list "mode option out of range" k
-                                  (format #f "between ~a and ~a" lo hi) v))))))))
+               (let ((low (car (cadr limits))) (high (cadr (cadr limits))))
+                 (if (and (>= value low) (<= value high))
+                     ((option-setter key) config value)
+                     (raise (list "mode option out of range" key
+                                  (format #f "between ~a and ~a" low high) value))))))))
 
     ;; A mode name and an options alist — `((starting-level 5) …)` — become
     ;; the config `new-game` starts from. Every refusal is a raised condition
     ;; naming the fix; the conductor's `guard` turns one into a message.
     (define (config-from name options)
-      (let loop ((c (config-with (default-config) mode: (mode-from-name name)))
+      (let loop ((config (config-with (default-config) mode: (mode-from-name name)))
                  (opts options))
         (if (null? opts)
-            c
-            (let ((opt (car opts)))
-              (if (not (and (pair? opt)
-                            (symbol? (car opt))
-                            (pair? (cdr opt))
-                            (null? (cddr opt))))
-                  (raise (list "mode option is not a (key value) pair" opt))
-                  (loop (checked-option c (car opt) (cadr opt))
+            config
+            (let ((option (car opts)))
+              (if (not (and (pair? option)
+                            (symbol? (car option))
+                            (pair? (cdr option))
+                            (null? (cddr option))))
+                  (raise (list "mode option is not a (key value) pair" option))
+                  (loop (checked-option config (car option) (cadr option))
                         (cdr opts)))))))
 
     ;; One dispatch over the closed six: the mode's tag symbol. The label
@@ -166,15 +166,13 @@
       (let ((tag (mode-tag-of (config-mode c))))
         (if tag (symbol->string tag) "unknown")))
 
-    ;; The mode as a tag — the conductor's and the tests' way to ask which
-    ;; way to play without importing the library's variant constructors.
-    (define (config-mode-tag c)
-      (mode-tag-of (config-mode c)))
-
     ;; Whether a match is a cheese dig — the question new-game and the
-    ;; restart ask about their own recipe.
+    ;; restart ask about their own recipe. The mode is the closed variant
+    ;; itself: callers dispatch with `variant-match`, never on a symbol.
     (define (cheese-config? c)
-      (eq? (config-mode-tag c) 'cheese))
+      (variant-match (config-mode c)
+        ((cheese) #t)
+        (else #f)))
 
     ;; The config's mode as the name the menus spell — the round trip a
     ;; replay takes: config -> name -> options -> config.

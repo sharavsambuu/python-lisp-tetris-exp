@@ -6,7 +6,8 @@
 ;;; table it is.
 
 (define-library (tetris scoring)
-  (import (scheme base))
+  (import (scheme base)
+          (tetris modes))
   (export line-points
           clear-points
           level-for
@@ -23,8 +24,8 @@
 
   (begin
     ;; The classic award, before the level multiplier.
-    (define (line-points n)
-      (match n
+    (define (line-points rows)
+      (match rows
         (1 100)
         (2 300)
         (3 500)
@@ -32,8 +33,8 @@
         (,_ 0)))
 
     ;; The award at the game's current level.
-    (define (clear-points n level)
-      (* (line-points n) level))
+    (define (clear-points rows level)
+      (* (line-points rows) level))
 
     ;; A level every ten lines, on top of the starting level.
     (define (level-for lines start-level)
@@ -45,9 +46,9 @@
     (define (combo-bonus combo level)
       (* combo 50 level))
 
-    ;; Whether a clear of `n` lines keeps a back-to-back chain alive: only a
+    ;; Whether a clear of `rows` lines keeps a back-to-back chain alive: only a
     ;; Tetris does. A single or double breaks the chain silently.
-    (define (is-b2b? n) (= n 4))
+    (define (is-b2b? rows) (= rows 4))
 
     ;; ---------------------------------------------------------------- ;;
     ;;  The per-mode flavor                                              ;;
@@ -100,8 +101,10 @@
     (define survival-policy (make-scoring-policy 1 2 1 1 3 0))
     (define zen-policy      (make-scoring-policy 0 0 1 1 3 0))
 
-    (define (scoring-policy-for mode-tag)
-      (case mode-tag
+    ;; The mode is the closed `mode` variant itself; an unknown value (a
+    ;; caller's typo) still falls back to marathon, never a crash.
+    (define (scoring-policy-for mode)
+      (variant-match mode
         ((marathon) marathon-policy)
         ((sprint) sprint-policy)
         ((ultra) ultra-policy)

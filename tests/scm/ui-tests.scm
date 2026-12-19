@@ -67,7 +67,7 @@
 
 (tk-reset!)
 
-(define (screen) *current-screen*)
+(define (screen) (tag-of *current-screen*))
 (define (phase) (tag-of (game-phase *game*)))
 
 ;; A fresh shell: the fake host wiped, the window opened (as arcade-main
@@ -83,7 +83,7 @@
 ;; silently re-point a traversal at the wrong screen.
 (define (title-goto! row)
   (let loop ((n 0))
-    (cond ((eq? (car (menu-selected *current-menu*)) row) #t)
+    (cond ((eq? (tag-of (menu-selected *current-menu*)) row) #t)
           ((>= n (menu-count *current-menu*)) (error "title row not found" row))
           (else (host-tap! "down") (loop (+ n 1))))))
 
@@ -103,7 +103,7 @@
 (tk-section "title")
 
 (boot-fresh!)
-(tk-check "boot lands on the title" (screen) 'title)
+(tk-check "boot lands on the title" (screen) 'title-screen)
 (tk-check "boot opened the window" *host-window* (list window-width window-height))
 (tk-assert "the window is square and roomy"
            (and (> (car *host-window*) 500) (= (car *host-window*) (cadr *host-window*))))
@@ -129,9 +129,9 @@
 ;; free play, language, quit. A ladder after QUIT reads as part of the exit
 ;; (Dig Master and Speed Demon once sat there).
 (tk-assert "the title groups the campaigns before the fixed rows"
-           (equal? (map (lambda (e) (car (cadr e))) (menu-entries *current-menu*))
-                   (append (map (lambda (c) 'campaign) (campaigns))
-                           '(versus free-play language quit))))
+           (equal? (map (lambda (e) (tag-of (cadr e))) (menu-entries *current-menu*))
+                   (append (map (lambda (c) 'open-campaign) (campaigns))
+                           '(open-versus open-free-play cycle-language quit))))
 
 ;; The cursor marks exactly one entry, and it is the first.
 (tk-check "exactly one cursor line"
@@ -145,7 +145,7 @@
 ;; Mongolian and the next repaint speaks it. A second RETURN cycles back —
 ;; the setting is a two-way door. A fresh boot afterwards puts the cursor
 ;; back where the later sections expect it.
-(title-goto! 'language)
+(title-goto! 'cycle-language)
 (host-tap! "return")
 (draw-screen!)
 (tk-assert "the menu speaks Mongolian after the toggle"
@@ -157,12 +157,12 @@
 ;; The HUD speaks Mongolian too, and the panels do not move: the painter
 ;; scales the type until every label fits its budget — a sprint match
 ;; exercises the widest gauge (ЗОРИЛТ) and the keys panel rows.
-(start-match! 'sprint (list (list 'target-lines 5)) 'free #f #f #f)
+(start-match! 'sprint (list (list 'target-lines 5)) (free-play) #f #f #f)
 (draw-game! *game*)
 (tk-assert "the mongolian HUD's painter calls fit"
            (every host-fits-window? *host-log*))
 (boot-fresh!)
-(title-goto! 'language)
+(title-goto! 'cycle-language)
 (host-tap! "return")
 (draw-screen!)
 (tk-assert "a second toggle answers English"
@@ -176,7 +176,7 @@
 (tk-section "campaign ladder")
 
 (host-type! "return")
-(tk-check "enter opens the ladder" (screen) 'campaign)
+(tk-check "enter opens the ladder" (screen) 'campaign-screen)
 (draw-screen!)
 (tk-assert "the ladder names the campaign"
            (any (lambda (s) (string-contains? s "The Ascent")) (host-text-strings)))
@@ -191,7 +191,7 @@
 ;; Down then enter picks the second challenge: Ten Lines.
 (host-type! "down")
 (host-type! "return")
-(tk-check "the second challenge starts" (screen) 'play)
+(tk-check "the second challenge starts" (screen) 'play-screen)
 (tk-check "its recipe is ten lines" (config-target-lines (game-config *game*)) 10)
 
 ;; --------------------------------------------------------------------- ;;
@@ -201,7 +201,7 @@
 (tk-section "play HUD")
 
 (boot-fresh!)
-(start-match! 'marathon '() 'free #f #f #f)
+(start-match! 'marathon '() (free-play) #f #f #f)
 (draw-game! *game*)
 (for-each (lambda (label)
             (tk-assert (string-append "the HUD shows " label)
@@ -273,7 +273,7 @@
 (tk-section "idle fall")
 
 (boot-fresh!)
-(start-match! 'marathon '() 'free #f #f #f)
+(start-match! 'marathon '() (free-play) #f #f #f)
 (draw-game! *game*)
 (host-clock! 16 4)
 (host-run-frames! 4)      ; burn the start's dirty flag: a quiet board now
@@ -297,7 +297,7 @@
 (tk-section "combo pop")
 
 (boot-fresh!)
-(start-match! 'marathon '() 'free #f #f #f)
+(start-match! 'marathon '() (free-play) #f #f #f)
 (set! *ai-enabled?* #f)
 (define (result-unwrap-or r default)
   (if (result-ok? r) (ok-value r) default))
@@ -373,7 +373,7 @@
 ;; A tetris opens the b2b chain: the popup pops in the chain's own color
 ;; and the speaker answers in kind.
 (boot-fresh!)
-(start-match! 'marathon '() 'free #f #f #f)
+(start-match! 'marathon '() (free-play) #f #f #f)
 (set! *ai-enabled?* #f)
 (craft-rows! '(16 17 18 19))
 (host-clock! 16 2)
@@ -387,7 +387,7 @@
 ;; A free-play match that beats the session's best wears the badge on its
 ;; result screen and plays the little fanfare.
 (boot-fresh!)
-(start-match! 'sprint '((target-lines 1)) 'free #f #f #f)
+(start-match! 'sprint '((target-lines 1)) (free-play) #f #f #f)
 (set! *ai-enabled?* #f)
 (craft-rows! '(19))
 (host-clock! 16 2)
@@ -406,7 +406,7 @@
 (tk-section "pause veil")
 
 (boot-fresh!)
-(start-match! 'marathon '() 'free #f #f #f)
+(start-match! 'marathon '() (free-play) #f #f #f)
 (host-clock! 16 4)
 (host-run-frames! 4)                 ; a few live frames first
 (let ((before (host-frame-count)))
@@ -425,7 +425,7 @@
 (host-type! "escape")
 (tk-check "escape pauses too" (phase) 'paused)
 (host-type! "escape")
-(tk-check "escape again leaves for the title" (screen) 'title)
+(tk-check "escape again leaves for the title" (screen) 'title-screen)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the duel paints two wells, and its veil covers the whole wide window     ;;
@@ -500,22 +500,22 @@
 ;; title -> ladder -> play -> pause -> title -> mode -> level -> play
 (host-type! "return")
 (host-type! "return")
-(tk-check "the ladder started a match" (screen) 'play)
+(tk-check "the ladder started a match" (screen) 'play-screen)
 (host-type! "escape")
 (host-type! "escape")
-(tk-check "two escapes land on the title" (screen) 'title)
-(title-goto! 'free-play)
+(tk-check "two escapes land on the title" (screen) 'title-screen)
+(title-goto! 'open-free-play)
 (host-tap! "return")
-(tk-check "free play opens the mode list" (screen) 'mode)
+(tk-check "free play opens the mode list" (screen) 'mode-screen)
 (tk-assert "the mode list names the ways to play"
            (every (lambda (name)
                     (any (lambda (s) (string-contains? s name))
                          (host-text-strings)))
                   (map symbol->string (mode-names))))
 (host-type! "return")
-(tk-check "a mode opens the level picker" (screen) 'level)
+(tk-check "a mode opens the level picker" (screen) 'level-screen)
 (host-type! "return")
-(tk-check "a level starts the match" (screen) 'play)
+(tk-check "a level starts the match" (screen) 'play-screen)
 (tk-check "the match is live" (phase) 'playing)
 
 (tk-report! "ui")

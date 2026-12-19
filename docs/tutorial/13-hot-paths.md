@@ -168,12 +168,13 @@ arm answered "the stack is four rows from the ceiling":
 
 ```scheme
 ;; BEFORE — true every frame for the rest of the match.
-(define (view-busy? st)
+(define (view-busy? game)
   (or (> *flash-ms* 0)
-      (> *clear-beam-ms* 0)
+      (rail-busy? *left-rail*)
+      (rail-busy? *right-rail*)
       (> *hold-pulse-ms* 0)
-      (not (= *displayed-score* (game-score st)))
-      (danger-tint? st)))
+      (not (= *displayed-score* *ticker-target*))
+      (danger-tint? game)))
 ```
 
 Once the stack neared the ceiling, `view-busy?` never answered `#f` again —
@@ -184,12 +185,13 @@ fx clock, asked by the busy-check, re-armed by the painter:
 
 ```scheme
 ;; AFTER — the danger arm expires; painting re-arms it.
-(define (view-busy? st)
+(define (view-busy? game)
   (or (> *flash-ms* 0)
-      (> *clear-beam-ms* 0)
+      (rail-busy? *left-rail*)
+      (rail-busy? *right-rail*)
       (> *hold-pulse-ms* 0)
-      (not (= *displayed-score* (game-score st)))
-      (and (danger-tint? st) (<= *danger-paint-ms* 0))))
+      (not (= *displayed-score* *ticker-target*))
+      (and (danger-tint? game) (<= *danger-paint-ms* 0))))
 ```
 
 `view-fx-step!` — which already runs once a frame with the real dt —

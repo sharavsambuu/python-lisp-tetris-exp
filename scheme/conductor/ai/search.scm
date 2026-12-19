@@ -46,9 +46,20 @@
     (define *hold-margin* 1.5)
     (define *hold-probe-columns* '(2 5 7))
 
+    ;; The stepper's three phases, as a closed set: scoring this piece's
+    ;; placements (sweep), pricing the top candidates' futures (futures),
+    ;; and the answer ready (done).
+    (define-variant search-phase (sweep) (futures) (done))
+
+    (define (search-futures?)
+      (variant-match *search-phase* ((futures) #t) (else #f)))
+
+    (define (search-done?)
+      (variant-match *search-phase* ((done) #t) (else #f)))
+
     (define *search-key* #f)     ;; piece key (lock count + kind) the search opened for
     (define *search-board* #f)   ;; the board identity the cache was read from
-    (define *search-phase* 'sweep) ;; sweep | futures | done
+    (define *search-phase* (sweep)) ;; (sweep) | (futures) | (done)
     (define *search-next-placement* *placements-per-piece*)       ;; next placement index to score (40 = settled)
     (define *search-scores* #f)  ;; the pass-A score per placement (#f = refused)
     (define *search-lys* #f)     ;; the pass-A landing row per placement (#f = refused)
@@ -94,7 +105,7 @@
     (define (clear-search!)
       (set! *search-key* #f)
       (set! *search-board* #f)
-      (set! *search-phase* 'sweep)
+      (set! *search-phase* (sweep))
       (set! *search-next-placement* *placements-per-piece*)
       (set! *search-scores* #f)
       (set! *search-lys* #f)
@@ -130,43 +141,43 @@
       (clear-search!)
       (clear-plan!))
 
-    (define-coroutine-generator (make-search-coro st ws budget)
+    (define-coroutine-generator (make-search-coro game weights budget)
       (let sweep-loop ()
-        (if (not (score-placements! st ws budget))
+        (if (not (score-placements! game weights budget))
             (begin (yield 'pending) (sweep-loop))
             #f))
       (choose-top-candidates!)
-      (when (and (eq? *search-phase* 'futures)
+      (when (and (search-futures?)
                  *search-lookahead?*
                  (not *search-shapes2*))
-        (build-next-shapes! st))
+        (build-next-shapes! game))
       (let futures-loop ()
         (when (not (= *search-unreachable-revision* *search-candidates-revision*))
           (choose-top-candidates!))
-        (when (eq? *search-phase* 'futures)
-          (if (not (eq? (score-lookahead! st ws budget) 'done))
+        (when (search-futures?)
+          (if (not (score-lookahead! game weights budget))
               (begin (yield 'pending) (futures-loop))
               #f)))
       (yield (choose-plan!)))
 
-    (define (best-placement st ws budget locks)
-      (if (not (game-active-piece st))
+    (define (best-placement game weights budget locks)
+      (if (not (game-active-piece game))
           #f
-          (let ((key (list locks (piece-kind (game-active-piece st)))))
-            (when (or (not (equal? key *search-key*))
-                      (not (eq? (game-board st) *search-board*))
+          (let ((piece-key (list locks (piece-kind (game-active-piece game)))))
+            (when (or (not (equal? piece-key *search-key*))
+                      (not (eq? (game-board game) *search-board*))
                       (not *search-coro*))
-              (begin-search! st key)
-              (set! *search-coro* (make-search-coro st ws budget)))
+              (begin-search! game piece-key)
+              (set! *search-coro* (make-search-coro game weights budget)))
             ;; Re-pick if steering invalidated a candidate after futures finished.
-            (when (and (eq? *search-phase* 'done)
+            (when (and (search-done?)
                        (not (= *search-unreachable-revision* *search-candidates-revision*)))
               (choose-top-candidates!)
-              (if (eq? *search-phase* 'futures)
-                  (set! *search-coro* (make-search-coro st ws budget))
+              (if (search-futures?)
+                  (set! *search-coro* (make-search-coro game weights budget))
                   #f))
-            (if (eq? *search-phase* 'done)
+            (if (search-done?)
                 (choose-plan!)
-                (let ((v (*search-coro*)))
-                  (if (eof-object? v) (choose-plan!) v))))))
+                (let ((value (*search-coro*)))
+                  (if (eof-object? value) (choose-plan!) value))))))
 

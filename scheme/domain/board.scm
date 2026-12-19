@@ -39,30 +39,30 @@
 
     ;; A new board sharing nothing: every row is copied too, so a placement
     ;; can never leak into a previous snapshot.
-    (define (board-copy b)
-      (vector-map (lambda (row) (vector-copy row)) b))
+    (define (board-copy board)
+      (vector-map (lambda (row) (vector-copy row)) board))
 
-    (define (board-ref b x y)
-      (vector-ref (vector-ref b y) x))
+    (define (board-ref board x y)
+      (vector-ref (vector-ref board y) x))
 
     ;; The one occupancy question every other read reduces to. Outside the
     ;; side walls or below the floor is *not* free; above the ceiling is.
-    (define (cell-free? b x y)
+    (define (cell-free? board x y)
       (cond ((or (< x 0) (>= x matrix-width)) #f)
             ((>= y matrix-height) #f)
             ((< y 0) #t)
-            (else (not (board-ref b x y)))))
+            (else (not (board-ref board x y)))))
 
-    (define (cells-fit? b cells)
-      (every (lambda (c) (cell-free? b (car c) (cdr c))) cells))
+    (define (cells-fit? board cells)
+      (every (lambda (cell) (cell-free? board (car cell) (cdr cell))) cells))
 
     ;; The settled board with one piece merged in. Pure: rows are copied, the
     ;; input board is untouched.
-    (define (board-place b name cells)
-      (let ((fresh (board-copy b)))
+    (define (board-place board name cells)
+      (let ((fresh (board-copy board)))
         (for-each
-         (lambda (c)
-           (let ((x (car c)) (y (cdr c)))
+         (lambda (cell)
+           (let ((x (car cell)) (y (cdr cell)))
              ;; Only settled rows take ink; above the ceiling and below the
              ;; floor there is nothing to write on.
              (if (and (>= y 0) (< y matrix-height))
@@ -73,17 +73,17 @@
 
     ;; The indices of the full rows, oldest first — a fold that carries both
     ;; the index and the answer.
-    (define (full-rows b)
+    (define (full-rows board)
       (reverse
        (cdr
         (fold (lambda (row acc)
-                (let ((i (car acc)) (full (cdr acc)))
+                (let ((row-index (car acc)) (full (cdr acc)))
                   (if (every (lambda (cell) (not (eq? cell #f)))
                              (vector->list row))
-                      (cons (+ i 1) (cons i full))
-                      (cons (+ i 1) full))))
+                      (cons (+ row-index 1) (cons row-index full))
+                      (cons (+ row-index 1) full))))
               (cons 0 '())
-              (vector->list b)))))
+              (vector->list board)))))
 
     ;; The board with every full row collapsed away and empty rows added on
     ;; top. Answers two values: the new board, and how many rows went.
@@ -92,13 +92,13 @@
     ;; path computes `full-rows` for the journal): the row scan runs once,
     ;; and a board with no full rows comes back as the SAME value (`eq?`) —
     ;; no allocation for a sterile lock.
-    (define (board-clear b . maybe-rows)
-      (let* ((full (if (null? maybe-rows) (full-rows b) (car maybe-rows)))
-             (n (length full)))
-        (if (= n 0)
-            (values b 0)
+    (define (board-clear board . maybe-rows)
+      (let* ((full (if (null? maybe-rows) (full-rows board) (car maybe-rows)))
+             (cleared-count (length full)))
+        (if (= cleared-count 0)
+            (values board 0)
             (let* ((keep
-                    (let loop ((i 0) (ys (vector->list b)) (acc '()))
+                    (let loop ((i 0) (ys (vector->list board)) (acc '()))
                       (if (null? ys)
                           acc
                           (loop (+ i 1) (cdr ys)
@@ -112,7 +112,7 @@
                     (begin
                       (vector-set! fresh i (car rows*))
                       (loop (cdr rows*) (- i 1)))))
-              (values fresh n)))))
+              (values fresh cleared-count)))))
 
     ;; A row of garbage: every column inked, one hole at `hole`. The 'g
     ;; name is the settled garbage cell every reader already speaks — the
@@ -128,22 +128,22 @@
     ;; the caller reads a top-out from the next spawn refusal, not from
     ;; here. Pure like its siblings: the input board is untouched, and the
     ;; shifted rows are shared the way `board-clear` shares its keeps.
-    (define (board-raise b holes)
-      (let ((n (length holes))
+    (define (board-raise board holes)
+      (let ((pushed-count (length holes))
             (fresh (make-board)))
         (let loop ((y 0))
           (if (< y matrix-height)
               (begin
-                (if (< y n)
+                (if (< y pushed-count)
                     (vector-set! fresh (- matrix-height 1 y)
                                  (garbage-row (list-ref holes y)))
-                    (vector-set! fresh (- y n)
-                                 (vector-ref b y)))
+                    (vector-set! fresh (- y pushed-count)
+                                 (vector-ref board y)))
                 (loop (+ y 1)))))
         fresh))
 
     ;; The settled height of each column — the shape a score sees.
-    (define (column-heights b)
+    (define (column-heights board)
       (let ((heights (make-vector matrix-width 0)))
         (let loop-y ((y 0))
           (if (< y matrix-height)
@@ -153,7 +153,7 @@
                       (begin
                         ;; The first settled cell seen from the top is the
                         ;; column's height; later (lower) ones leave it be.
-                        (when (and (not (eq? (board-ref b x y) #f))
+                        (when (and (not (eq? (board-ref board x y) #f))
                                  (= (vector-ref heights x) 0)) (vector-set! heights x (- matrix-height y)))
                         (loop-x (+ x 1)))))
                 (loop-y (+ y 1)))))

@@ -21,33 +21,33 @@
     ;; pump keeps for the player's held keys. The rotate and the slam keep their
     ;; voices: they are one-shot facts of this piece's life, and a watcher who
     ;; pressed `a` should hear the AI *decide*, not hear it *glide*.
-    (define (steer-toward st x rot)
-      (let* ((p (game-active-piece st))
-             (px (piece-x p))
-             (pr (piece-rot p)))
-        (cond ((not (= pr rot))
-               (let* ((dcw (modulo (- rot pr) 4))
+    (define (steer-toward game column rotation)
+      (let* ((piece (game-active-piece game))
+             (px (piece-x piece))
+             (pr (piece-rot piece)))
+        (cond ((not (= pr rotation))
+               (let* ((dcw (modulo (- rotation pr) 4))
                       (cw? (<= dcw 2)))
-                 (let ((r (apply-command st
+                 (let ((result (apply-command game
                                          (if cw? (rotate-cw) (rotate-ccw)))))
-                   (if (result-ok? r)
-                       (ok-value r)
-                       (let ((r2 (apply-command st
+                   (if (result-ok? result)
+                       (ok-value result)
+                       (let ((r2 (apply-command game
                                                 (if cw?
                                                     (rotate-ccw)
                                                     (rotate-cw)))))
                          (if (result-ok? r2) (ok-value r2) #f))))))
-              ((< px x)
-               (let ((r (apply-command st (right) loud: #f)))
-                 (if (result-ok? r) (ok-value r) #f)))
-              ((> px x)
-               (let ((r (apply-command st (left) loud: #f)))
-                 (if (result-ok? r) (ok-value r) #f)))
-              (else (slam-piece! st)))))
+              ((< px column)
+               (let ((result (apply-command game (right) loud: #f)))
+                 (if (result-ok? result) (ok-value result) #f)))
+              ((> px column)
+               (let ((result (apply-command game (left) loud: #f)))
+                 (if (result-ok? result) (ok-value result) #f)))
+              (else (slam-piece! game)))))
 
-    (define (slam-piece! st)
-      (let ((r (apply-command st (hard-drop))))
-        (if (result-ok? r) (ok-value r) st)))
+    (define (slam-piece! game)
+      (let ((result (apply-command game (hard-drop))))
+        (if (result-ok? result) (ok-value result) game)))
 
     ;; The steering proved the plan's target unreachable from where
     ;; gravity has let the piece fall to (a ledge slid under it, a kick
@@ -70,36 +70,36 @@
     ;; persona's. One AI runs at a time — the player is human in a duel —
     ;; so the search state above stays shared; the lock count and the
     ;; weights and the placement budget travel with the side.
-    (define (best-one-ply-score b hts rows name ws)
+    (define (best-one-ply-score board heights rows name weights)
       (let ((sy spawn-y))
-        (let rot-loop ((r 0) (best #f))
-          (if (>= r 4)
+        (let rot-loop ((result 0) (best #f))
+          (if (>= result 4)
               best
-              (let ((shape (piece-cells name r)))
+              (let ((shape (piece-cells name result)))
                 (let x-loop ((xs *hold-probe-columns*) (best* best))
                   (if (null? xs)
-                      (rot-loop (+ r 1) best*)
-                      (let ((x (car xs)))
-                        (if (not (shape-fits-at? b shape x sy))
+                      (rot-loop (+ result 1) best*)
+                      (let ((column (car xs)))
+                        (if (not (shape-fits-at? board shape column sy))
                             (x-loop (cdr xs) best*)
-                            (let* ((ly (landing-row/from-heights shape x sy hts
+                            (let* ((ly (landing-row/from-heights shape column sy heights
                                                                  rows: rows))
-                                   (sc (and ly (placement-score ws hts shape x ly rows)))
+                                   (sc (and ly (placement-score weights heights shape column ly rows)))
                                    (next-best (if (and sc (or (not best*) (> sc best*))) sc best*)))
                               (x-loop (cdr xs) next-best)))))))))))
 
-    (define (ai-should-hold? st ws cur-best)
-      (and (game-hold-available? st)
+    (define (ai-should-hold? game weights cur-best)
+      (and (game-hold-available? game)
            cur-best
            (< cur-best *hold-gate*)
            *search-hts*
-           (let ((alt (or (game-hold st) (car (bag-peek (game-bag st) 1)))))
+           (let ((alt (or (game-hold game) (car (bag-peek (game-bag game) 1)))))
              (and alt
-                  (not (eq? alt (piece-kind (game-active-piece st))))
-                  (let ((alt-best (best-one-ply-score (game-board st)
+                  (not (eq? alt (piece-kind (game-active-piece game))))
+                  (let ((alt-best (best-one-ply-score (game-board game)
                                                    *search-hts*
                                                    *search-rows*
                                                    alt
-                                                   ws)))
+                                                   weights)))
                     (and alt-best (> alt-best (+ cur-best *hold-margin*))))))))
 

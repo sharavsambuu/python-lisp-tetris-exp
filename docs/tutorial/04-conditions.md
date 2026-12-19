@@ -80,8 +80,8 @@ keystroke and asks for mode `'sprintt`:
    sprint, ultra, cheese")`.
 3. The raise unwinds — *nothing* has been built: no bag shuffled, no board
    allocated, no `*current-screen*` moved.
-4. The `guard` in `start-match!` catches it, sets `*current-screen*` back to
-   `'title`, and prints:
+4. The `guard` in `start-match!` catches it, prints the message, and returns
+   the screen to the title:
 
    ```
    match refused: unknown mode sprintt try one of: marathon, sprint, ultra, cheese
@@ -104,17 +104,18 @@ player pressed the key (`conductor/arcade.scm`):
 ;; message instead of dying.
 (define (start-match! mode-name options origin challenge key index)
   (guard (e (#t
-             (set! *current-screen* 'title)
              (display "match refused: ")
              (display (describe-condition e))
-             (newline)))
+             (newline)
+             (show-screen! (title-screen) (title-menu))))
     (let ((seed (or *pending-seed* (new-seed))))
       (set! *game* (started-game seed: seed mode: mode-name options: options))
       ...)))
 ```
 
-Read the guard body's discipline: **put the world back before explaining.**
-The screen returns to the title, the message prints, and the game continues.
+Read the guard body's discipline: **explain, then put the world back.** The
+message prints, then the screen returns to the title — `show-screen!`
+ends the frame's event batch, so it is the last call — and the game continues.
 A typo costs a message, never a session.
 
 The renderer is three cases, because the DSL can raise three kinds of thing:

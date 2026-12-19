@@ -37,15 +37,26 @@
 
     ;; A shuffle expressed as a fold: walk the list, taking each pick from a
     ;; position drawn off the generator, building the shuffled bag on the way.
-    (define (shuffle xs seed)
-      (let loop ((items xs) (seed seed) (acc '()))
-        (if (null? items)
+    ;; The remaining count travels with the list — `length` per pick was
+    ;; the one walk the fold can count down for free — and the pick is
+    ;; removed in one pass instead of a `take`/`drop`/`append` trio. The
+    ;; deal is unchanged: the same seed draws the same positions.
+    (define (shuffle pieces seed)
+      (let loop ((remaining pieces) (left (length pieces)) (seed seed) (acc '()))
+        (if (null? remaining)
             (values acc seed)
             (let* ((seed* (next-seed seed))
-                   (i (modulo seed* (length items)))
-                   (picked (list-ref items i))
-                   (rest (append (take items i) (drop items (+ i 1)))))
-              (loop rest seed* (cons picked acc))))))
+                   (pick-index (modulo seed* left))
+                   (picked (list-ref remaining pick-index))
+                   (rest (remove-at remaining pick-index)))
+              (loop rest (- left 1) seed* (cons picked acc))))))
+
+    ;; The list without its `index`th element, order kept: one walk.
+    (define (remove-at items index)
+      (let loop ((rest items) (i index) (acc '()))
+        (cond ((null? rest) (reverse acc))
+              ((= i 0) (append (reverse acc) (cdr rest)))
+              (else (loop (cdr rest) (- i 1) (cons (car rest) acc))))))
 
     ;; A freshly shuffled bag, appended behind whatever is still waiting:
     ;; a refill never jumps the queue the current deal is already in.
@@ -67,9 +78,9 @@
     ;; One draw: the head of the queue, and the state with the queue one
     ;; shorter — topped back up to a full bag the moment it runs low, so a
     ;; peek never sees past a shuffle that has not happened yet.
-    (define (bag-next st)
-      (let* ((queue (car st))
-             (seed (cdr st))
+    (define (bag-next bag)
+      (let* ((queue (car bag))
+             (seed (cdr bag))
              (piece (car queue))
              (rest (cdr queue)))
         (if (>= (length rest) (length piece-names))
@@ -78,8 +89,8 @@
               (values piece (cons rest* seed*))))))
 
     ;; The next n piece names, without consuming them. A peek into the future.
-    (define (bag-peek st n)
-      (take (car st) n))
+    (define (bag-peek bag n)
+      (take (car bag) n))
 
     ;; The queue as a generator: deals the future without consuming it
     ;; (`bag-next` stays the domain's source of truth). The view reads the
@@ -95,16 +106,16 @@
     ;; The seed half of the bag state — the generator's position. A replay
     ;; reads it instead of reaching into the pair: the representation is
     ;; this library's business alone.
-    (define (bag-seed st) (cdr st))
+    (define (bag-seed bag) (cdr bag))
 
     ;; Step the generator `n` times without touching the deal. Garbage's
     ;; hole columns spend the same stream the pieces shuffle from — that is
     ;; what keeps a seeded duel replayable: the holes and every shuffle
     ;; after them read one deterministic future.
-    (define (bag-advance st n)
-      (let loop ((seed (cdr st)) (i 0))
+    (define (bag-advance bag n)
+      (let loop ((seed (cdr bag)) (i 0))
         (if (>= i n)
-            (cons (car st) seed)
+            (cons (car bag) seed)
             (loop (next-seed seed) (+ i 1)))))
 
-    (define (bag-queue st) (car st))))
+    (define (bag-queue bag) (car bag))))

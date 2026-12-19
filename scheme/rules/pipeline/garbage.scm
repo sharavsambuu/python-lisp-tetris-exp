@@ -23,28 +23,32 @@
     ;; free. The only consequence garbage can ever trigger is the ordinary
     ;; one: the next spawn that does not fit is the over phase — one
     ;; game-over path for every death.
-    (define (receive-garbage state n)
-      (cond ((not (and (exact? n) (integer? n) (>= n 0)))
-             (error "receive-garbage: n must be a nonnegative exact integer" n))
-            ((= n 0)
+    (define (receive-garbage state rows)
+      (cond ((not (and (exact? rows) (integer? rows) (>= rows 0)))
+             (error "receive-garbage: rows must be a nonnegative exact integer" rows))
+            ((= rows 0)
              (ok state))
             (else
-             (let* ((holes
-                  (let loop ((seed (bag-seed (game-bag state))) (i 0) (acc '()))
-                    (if (>= i n)
-                        (reverse acc)
-                        (let ((seed* (next-seed seed)))
-                          (loop seed* (+ i 1)
-                                (cons (modulo seed* matrix-width) acc))))))
-                 (board (board-raise (game-board state) holes))
-                 (p (game-active-piece state))
-                 (active
-                  (if p
-                      (make-piece (piece-kind p) (piece-x p)
-                                    (- (piece-y p) n) (piece-rot p))
-                      #f))
-                 (bag (bag-advance (game-bag state) n)))
-            (ok (with-event
-                 (game-with state board: board active-piece: active bag: bag)
-                 (garbage n)))))))
+             (let* ((holes (garbage-holes (bag-seed (game-bag state)) rows))
+                    (board (board-raise (game-board state) holes))
+                    (piece (game-active-piece state))
+                    (active
+                     (if piece
+                         (make-piece (piece-kind piece) (piece-x piece)
+                                     (- (piece-y piece) rows) (piece-rot piece))
+                         #f))
+                    (bag (bag-advance (game-bag state) rows)))
+               (ok (with-event
+                    (game-with state board: board active-piece: active bag: bag)
+                    (garbage rows)))))))
+
+    ;; The hole column of each of `rows` garbage rows: one Lehmer step per
+    ;; row off the match's own bag stream, so the holes are drawn from the
+    ;; same deterministic future the pieces are.
+    (define (garbage-holes seed rows)
+      (let loop ((seed seed) (i 0) (acc '()))
+        (if (>= i rows)
+            (reverse acc)
+            (let ((seed* (next-seed seed)))
+              (loop seed* (+ i 1) (cons (modulo seed* matrix-width) acc))))))
 

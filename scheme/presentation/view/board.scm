@@ -5,9 +5,9 @@
     ;; ---------------------------------------------------------------- ;;
 
     (define (draw-cells-at! cells rgb ox)
-      (let ((s (cell-size)))
-        (for-each (lambda (p) (draw-rect! (+ ox (* (car p) (lay cell:)) (shake-offset))
-                                          (py (cdr p)) s s rgb))
+      (let ((cell-px (cell-size)))
+        (for-each (lambda (cell) (draw-rect! (+ ox (* (car cell) (lay cell:)) (shake-offset))
+                                          (py (cdr cell)) cell-px cell-px rgb))
                   cells)))
 
     (define (draw-cells! cells rgb)
@@ -40,16 +40,16 @@
     (define *board-rects-cache-cap* 8)
     (define *board-rects-cache* '())
 
-    (define (build-board-rects! st ox)
+    (define (build-board-rects! game ox)
       (let* ((cell (lay cell:))
-             (s (- cell 1))
+             (rect-size (- cell 1))
              (oy (lay board-y:)))
-        (let loop ((entries (board-cells (game-board st))) (acc '()))
+        (let loop ((entries (board-cells (game-board game))) (acc '()))
           (if (null? entries)
               (reverse acc)
-              (let* ((e (car entries))
-                     (pos (car e))
-                     (rgb (piece-color (cdr e)))
+              (let* ((entry (car entries))
+                     (pos (car entry))
+                     (rgb (piece-color (cdr entry)))
                      (x (+ ox (* (car pos) cell)))
                      (y (+ oy (* (cdr pos) cell))))
                 ;; Push each entry BACKWARDS — (b g r h w y x) — so the
@@ -61,31 +61,31 @@
                       (cons (caddr rgb)
                             (cons (cadr rgb)
                                   (cons (car rgb)
-                                        (cons s (cons s (cons y (cons x acc)))))))))))))
+                                        (cons rect-size (cons rect-size (cons y (cons x acc)))))))))))))
 
-    (define (board-rects! st ox)
-      (let ((b (game-board st)))
+    (define (board-rects! game ox)
+      (let ((board (game-board game)))
         (let hit ((entries *board-rects-cache*))
           (cond ((null? entries)
-                 (let ((flat (build-board-rects! st ox)))
+                 (let ((flat (build-board-rects! game ox)))
                    (set! *board-rects-cache*
-                         (cons (list b ox flat)
+                         (cons (list board ox flat)
                                (if (>= (length *board-rects-cache*)
                                        *board-rects-cache-cap*)
                                    (cache-without-oldest *board-rects-cache*)
                                    *board-rects-cache*)))
                    flat))
-                ((and (eq? (car (car entries)) b)
+                ((and (eq? (car (car entries)) board)
                       (= (cadr (car entries)) ox))
                  (caddr (car entries)))
                 (else (hit (cdr entries)))))))
 
-    (define (draw-board-at! st ox)
-      (draw-rects! (board-rects! st ox)
+    (define (draw-board-at! game ox)
+      (draw-rects! (board-rects! game ox)
                    (shake-x) (shake-y)))
 
-    (define (draw-board! st)
-      (draw-board-at! st (lay board-x:)))
+    (define (draw-board! game)
+      (draw-board-at! game (lay board-x:)))
 
     (define (draw-well-at! ox)
       (draw-frame! (- ox 2)
@@ -104,35 +104,35 @@
     ;; lock, a clear, or garbage; a hit is an eq? test).
     (define *heights-cache* '())
 
-    (define (cached-heights st)
-      (let ((b (game-board st)))
+    (define (cached-heights game)
+      (let ((board (game-board game)))
         (let hit ((entries *heights-cache*))
           (cond ((null? entries)
-                 (let ((hts (column-heights b)))
+                 (let ((hts (column-heights board)))
                    (set! *heights-cache*
-                         (cons (cons b hts)
+                         (cons (cons board hts)
                                (if (> (length *heights-cache*) 4)
                                    (cache-without-oldest *heights-cache*)
                                    *heights-cache*)))
                    hts))
-                ((eq? (car (car entries)) b) (cdr (car entries)))
+                ((eq? (car (car entries)) board) (cdr (car entries)))
                 (else (hit (cdr entries)))))))
 
-    (define (draw-ghost-at! st ox)
+    (define (draw-ghost-at! game ox)
       ;; The heights form answers '() when the piece does not fit where it
       ;; stands (a transient), OR when the landing it computes is above the
       ;; piece (a pocket under an overhang: the column profile cannot see
       ;; the pocket). The scan form is the definition — fall back to it
       ;; whenever the piece actually fits at its current spot.
-      (let* ((fast (ghost-cells/from-heights st (cached-heights st)))
+      (let* ((fast (ghost-cells/from-heights game (cached-heights game)))
              (cells (if (null? fast)
-                        (let ((p (game-active-piece st)))
-                          (if (and p
+                        (let ((piece (game-active-piece game)))
+                          (if (and piece
                                    (shape-fits-at?
-                                    (game-board st)
-                                    (piece-cells (piece-kind p) (piece-rot p))
-                                    (piece-x p) (piece-y p)))
-                              (ghost-cells st)
+                                    (game-board game)
+                                    (piece-cells (piece-kind piece) (piece-rot piece))
+                                    (piece-x piece) (piece-y piece)))
+                              (ghost-cells game)
                               '()))
                         fast)))
         (if (null? cells)

@@ -50,23 +50,23 @@
 
     ;; A four-line clear headlines with the fanfare, not the plain blip —
     ;; the speaker's one escalation the *size* of the clear earns.
-    (define (headline-kind tag ev fallback)
+    (define (headline-kind tag event fallback)
       (if (and (eq? tag 'cleared)
-               (variant-match ev ((cleared rows _) (= (length rows) 4))
+               (variant-match event ((cleared rows _) (= (length rows) 4))
                                 (else #f)))
           "tetris"
           fallback))
 
     ;; The tier pitch a run's depth earns, capped so a ten-link run stays
     ;; a chord, not a siren.
-    (define (combo-sfx n)
-      (string-append "combo-" (number->string (max 2 (min 5 n)))))
+    (define (combo-sfx depth)
+      (string-append "combo-" (number->string (max 2 (min 5 depth)))))
 
     (define (sfx-journal! events)
       (let loop ((order *sfx-fact*))
         (if (null? order)
             (for-each sfx-event! events)
-            (let ((hit (find (lambda (ev) (eq? (tag-of ev) (car (car order))))
+            (let ((hit (find (lambda (event) (eq? (tag-of event) (car (car order))))
                              events)))
               (if hit
                   (begin
@@ -75,8 +75,8 @@
                     ;; The combo announcer is the one overlay: a clear
                     ;; frame headlines with the clear, and the run's tier
                     ;; beep or the chain's opening rides on top of it.
-                    (for-each (lambda (ev)
-                                (variant-match ev
+                    (for-each (lambda (event)
+                                (variant-match event
                                   ((combo n) (sfx! (combo-sfx n)))
                                   ((b2b) (sfx! "b2b"))
                                   (else #f)))
@@ -85,8 +85,8 @@
 
     ;; The per-event sounds that are not in the ranking (moves, rotations…)
     ;; still play — the ranking only decides the turn's *headline*.
-    (define (sfx-event! ev)
-      (variant-match ev
+    (define (sfx-event! event)
+      (variant-match event
         ((moved) (sfx! "move"))
         ;; The player's descent has its own quieter, higher blip: a slide is a
         ;; column and a drop is a row, and the ear should not have to consult
@@ -111,8 +111,8 @@
     ;; is a key the player meant and the game would not take. The tag names the
     ;; variant, so a refusal can be matched here without `(tetris rules)` having
     ;; to export its constructors across the fence.
-    (define (refusal-sfx! r)
-      (variant-match (err-reason r)
+    (define (refusal-sfx! result)
+      (variant-match (err-reason result)
         ((hold-used) (sfx! "denied"))
         (else #f)))
 
@@ -121,15 +121,15 @@
     ;; fact also bumps the edge-side lock counter — the AI's piece key reads
     ;; it, because a journal that drains would otherwise change length and
     ;; restart the search every frame.
-    (define (drain-journal! st)
-      (let ((events (reverse (game-journal st))))
+    (define (drain-journal! game)
+      (let ((events (reverse (game-journal game))))
         (for-each
-         (lambda (ev)
-           (variant-match ev ((locked _) (set! *pieces-locked* (+ *pieces-locked* 1))) (else #f)))
+         (lambda (event)
+           (variant-match event ((locked _) (set! *pieces-locked* (+ *pieces-locked* 1))) (else #f)))
          events)
         (sfx-journal! events)
         (award-journal! events)
-        (journal-drained st)))
+        (journal-drained game)))
 
     ;; ---------------------------------------------------------------- ;;
     ;;  The duel's drain — per side, before the exchange                  ;;
@@ -147,30 +147,30 @@
 
     (define (duel-award! side events)
       (for-each
-       (lambda (ev)
-         (variant-match ev
+       (lambda (event)
+         (variant-match event
            ((locked _)
-            (if (eq? side 'right)
+            (if (right-side? side)
                 (set! *opponent-pieces-locked* (+ *opponent-pieces-locked* 1))
                 (set! *pieces-locked* (+ *pieces-locked* 1))))
            (else #f)))
        events)
       (sfx-journal! events)
       (for-each
-       (lambda (ev)
-         (variant-match ev
+       (lambda (event)
+         (variant-match event
            ((garbage n)
             (sfx! "garbage-warn")
             (view-garbage! side n)
             (sfx! "thud"))
            (else #f)))
        events)
-      (if (eq? side 'left)
+      (if (left-side? side)
           (award-journal! events)
           (for-each
-           (lambda (ev)
-             (variant-match ev
-               ((cleared rows _) (view-clear-beam! 'right rows))
+           (lambda (event)
+             (variant-match event
+               ((cleared rows _) (view-clear-beam! side rows))
                (else #f)))
            events)))
 
@@ -192,13 +192,13 @@
     (define *level-up-shake-px* 1.0)
     (define *shake-cap-px* 6.0)
 
-    (define (fx-thud! px)
-      (view-shake! (min *shake-cap-px* px)))
+    (define (fx-thud! shake-px)
+      (view-shake! (min *shake-cap-px* shake-px)))
 
     (define (award-journal! events)
       (for-each
-       (lambda (ev)
-         (variant-match ev
+       (lambda (event)
+         (variant-match event
            ((cleared rows _)
             (let ((rgb (or (cadr (assq (length rows) *clear-palette*)) '(200 200 210))))
               (view-flash! rgb (+ *clear-flash-base-ms*
@@ -207,12 +207,12 @@
               ;; The beam: bars across the rows the clear took, burning as
               ;; long as the flash — the animation that reads "these rows
               ;; just left".
-              (view-clear-beam! 'left rows)))
-           ((dropped d)
-            (when (>= d 2) (view-drop-trail! 'left d))
-            (when (>= d 6) (fx-thud! *slam-shake-px*)))
+              (view-clear-beam! (left-side) rows)))
+           ((dropped distance)
+            (when (>= distance 2) (view-drop-trail! (left-side) distance))
+            (when (>= distance 6) (fx-thud! *slam-shake-px*)))
            ((locked _)
-            (view-lock-flash! 'left))
+            (view-lock-flash! (left-side)))
            ((hold-swapped) (view-hold-pulse!))
            ((combo n) (view-combo-pop! n))
            ((b2b) (view-b2b-pop!))

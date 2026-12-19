@@ -90,4 +90,4 @@
     ;; caller (a menu, a ladder walk, a save file being restored) decides
     ;; what a missing opponent means.
     (define (persona-by-id id)
-      (find (lambda (p) (eq? (persona-id p) id)) roster))))
+      (find (lambda (persona) (eq? (persona-id persona) id)) roster))))

@@ -29,8 +29,8 @@
     (define hard-drop-arrow   (>=> falling hard-drop!))
     (define hold-arrow        (>=> falling hold-swap))
 
-    (define* (apply-command state cmd (loud: loud? #t))
-      (variant-match cmd
+    (define* (apply-command state command (loud: loud? #t))
+      (variant-match command
         ((left)       ((if loud? left-loud left-quiet) state))
         ((right)      ((if loud? right-loud right-quiet) state))
         ((down)       ((if loud? down-loud down-quiet) state))
@@ -46,9 +46,9 @@
     ;; frame's input. The railway runs per command; the fold runs always.
     ;; A burst is a frame's worth of one hand's intents, so each command keeps
     ;; the default voice.
-    (define (apply-commands state cmds)
-      (fold (lambda (cmd acc)
-              (let ((r (result-bind acc (cut apply-command <> cmd))))
-                (if (result-ok? r) r acc)))
+    (define (apply-commands state commands)
+      (fold (lambda (command acc)
+              (let ((result (result-bind acc (cut apply-command <> command))))
+                (if (result-ok? result) result acc)))
             (ok state)
-            cmds))
+            commands))

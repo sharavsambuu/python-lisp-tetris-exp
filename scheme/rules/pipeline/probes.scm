@@ -10,39 +10,39 @@
     ;; below used to rebuild the shape through `cells-at` for every
     ;; row of the fall: ~4 ms a ghost, twice a frame in a duel, and
     ;; the AI's placement probe paid the same tax 40 times a piece.
-    (define (shape-fits-at? b shape x y)
+    (define (shape-fits-at? board shape x y)
       (let loop ((cells shape))
         (cond ((null? cells) #t)
-              ((cell-free? b (+ x (car (car cells))) (+ y (cdr (car cells))))
+              ((cell-free? board (+ x (car (car cells))) (+ y (cdr (car cells))))
                (loop (cdr cells)))
               (else #f))))
 
     ;; How many rows the active piece can still fall.
     (define (drop-distance state)
-      (let ((p (game-active-piece state)))
-        (if (not p)
+      (let ((piece (game-active-piece state)))
+        (if (not piece)
             0
-            (let ((shape (piece-cells (piece-kind p) (piece-rot p)))
-                  (b (game-board state)))
-              (let loop ((d 1))
-                (if (shape-fits-at? b shape (piece-x p) (+ (piece-y p) d))
-                    (loop (+ d 1))
-                    (- d 1)))))))
+            (let ((shape (piece-cells (piece-kind piece) (piece-rot piece)))
+                  (board (game-board state)))
+              (let loop ((distance 1))
+                (if (shape-fits-at? board shape (piece-x piece) (+ (piece-y piece) distance))
+                    (loop (+ distance 1))
+                    (- distance 1)))))))
 
     ;; Where the piece would land, as cells — the ghost's shadow.
     (define (ghost-cells state)
-      (let ((p (game-active-piece state)))
-        (if (not p)
+      (let ((piece (game-active-piece state)))
+        (if (not piece)
             '()
-            (cells-at (piece-kind p) (piece-rot p)
-                      (piece-x p)
-                      (+ (piece-y p) (drop-distance state))))))
+            (cells-at (piece-kind piece) (piece-rot piece)
+                      (piece-x piece)
+                      (+ (piece-y piece) (drop-distance state))))))
 
     ;; Where the piece is right now.
     (define (active-cells state)
-      (let ((p (game-active-piece state)))
-        (if (not p)
+      (let ((piece (game-active-piece state)))
+        (if (not piece)
             '()
-            (cells-at (piece-kind p) (piece-rot p)
-                      (piece-x p) (piece-y p)))))
+            (cells-at (piece-kind piece) (piece-rot piece)
+                      (piece-x piece) (piece-y piece)))))
 

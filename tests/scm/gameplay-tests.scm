@@ -72,7 +72,7 @@
 ;;  helpers                                                                 ;;
 ;; --------------------------------------------------------------------- ;;
 
-(define (screen) *current-screen*)
+(define (screen) (tag-of *current-screen*))
 (define (phase) (tag-of (game-phase *game*)))
 
 ;; A fresh shell with the window open — the same ritual arcade-main does.
@@ -89,7 +89,7 @@
 ;; Boot the shell fresh and start a free-play match of one mode.
 (define (boot-into! mode-name options)
   (boot-fresh!)
-  (start-match! mode-name options 'free #f #f #f))
+  (start-match! mode-name options (free-play) #f #f #f))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the input repeat — DAS/ARR as a player feels it                          ;;
@@ -295,8 +295,8 @@
   (host-clock! 16 1)
   (host-run-frames! 1)
   (tk-check "the drop trail marks the dropped piece"
-            *drop-trail-l-cells* before)
-  (tk-assert "the trail has its distance" (> *drop-trail-l-rows* 0))
+            (rail-drop-trail-cells (side-rail (left-side))) before)
+  (tk-assert "the trail has its distance" (> (rail-drop-trail-rows (side-rail (left-side))) 0))
   (tk-assert "a new piece is falling"
              (not (equal? (active-cells *game*) before))))
 
@@ -428,22 +428,22 @@
 ;; And the policy table itself, one row per mode — a fifth way to play
 ;; edits this table and nothing else.
 (tk-check "marathon is the classic"
-          (list (policy-soft-row (scoring-policy-for 'marathon))
-                (policy-hard-row (scoring-policy-for 'marathon))
-                (policy-clear-mult (scoring-policy-for 'marathon))
-                (policy-combo-mult (scoring-policy-for 'marathon))
-                (policy-garbage-row (scoring-policy-for 'marathon)))
+          (list (policy-soft-row (scoring-policy-for (marathon)))
+                (policy-hard-row (scoring-policy-for (marathon)))
+                (policy-clear-mult (scoring-policy-for (marathon)))
+                (policy-combo-mult (scoring-policy-for (marathon)))
+                (policy-garbage-row (scoring-policy-for (marathon))))
           '(1 2 1 1 0))
 (tk-check "sprint falls free and clears double"
-          (list (policy-soft-row (scoring-policy-for 'sprint))
-                (policy-clear-mult (scoring-policy-for 'sprint)))
+          (list (policy-soft-row (scoring-policy-for (sprint)))
+                (policy-clear-mult (scoring-policy-for (sprint))))
           '(0 2))
 (tk-check "ultra's chains pay double"
-          (list (policy-combo-mult (scoring-policy-for 'ultra))
-                (policy-b2b-halves (scoring-policy-for 'ultra)))
+          (list (policy-combo-mult (scoring-policy-for (ultra)))
+                (policy-b2b-halves (scoring-policy-for (ultra))))
           '(2 4))
 (tk-check "cheese pays the dig"
-          (policy-garbage-row (scoring-policy-for 'cheese)) 200)
+          (policy-garbage-row (scoring-policy-for (cheese))) 200)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the combo run — announced from the second link                          ;;
@@ -606,7 +606,7 @@
 ;; RETURN at a win walks the ladder — but a free-play win has no ladder,
 ;; so it goes back to the title instead of anywhere strange.
 (host-type! "return")
-(tk-check "a free-play win returns to the title" (screen) 'title)
+(tk-check "a free-play win returns to the title" (screen) 'title-screen)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the seed expires with its match                                        ;;
@@ -620,16 +620,16 @@
 
 (boot-fresh!)
 (set! *pending-seed* 7)
-(start-match! 'marathon '() 'free #f #f #f)
+(start-match! 'marathon '() (free-play) #f #f #f)
 (let ((dealt (bag-queue (game-bag *game*))))
   ;; The wish replays: the same seed, the same deal.
   (set! *pending-seed* 7)
-  (start-match! 'marathon '() 'free #f #f #f)
+  (start-match! 'marathon '() (free-play) #f #f #f)
   (tk-check "a set seed steers the deal"
             (bag-queue (game-bag *game*)) dealt)
   ;; The seed is spent: the next match — the same command, no new
   ;; --seed — deals from a fresh clock.
-  (start-match! 'marathon '() 'free #f #f #f)
+  (start-match! 'marathon '() (free-play) #f #f #f)
   (tk-assert "the spent seed did not deal the same bag again"
              (not (equal? (bag-queue (game-bag *game*)) dealt)))
   (tk-assert "the spent seed did not linger" (not *pending-seed*)))
@@ -637,9 +637,9 @@
 ;; Two seedless matches, two different shuffles — the randomness a
 ;; player actually feels.
 (let ((dealt (begin
-               (start-match! 'marathon '() 'free #f #f #f)
+               (start-match! 'marathon '() (free-play) #f #f #f)
                (bag-queue (game-bag *game*)))))
-  (start-match! 'marathon '() 'free #f #f #f)
+  (start-match! 'marathon '() (free-play) #f #f #f)
   (tk-assert "seedless matches do not repeat"
              (not (equal? (bag-queue (game-bag *game*)) dealt))))
 
@@ -736,9 +736,9 @@
 
 (boot-fresh!)
 (host-type! "return")             ; title -> the campaign screen
-(tk-check "enter opens the ladder" (screen) 'campaign)
+(tk-check "enter opens the ladder" (screen) 'campaign-screen)
 (host-type! "return")             ; first challenge -> play
-(tk-check "the level starts" (screen) 'play)
+(tk-check "the level starts" (screen) 'play-screen)
 (tk-check "the match is live" (phase) 'playing)
 (tk-check "the first level's recipe" (config-target-lines (game-config *game*)) 5)
 (tk-check "the level key is the ladder's first rung" *campaign-level-key* "ascent:first-lines")
@@ -748,7 +748,7 @@
 (host-run-while-playing! 2400)
 (tk-check "the AI cleared the challenge" (phase) 'won)
 (host-type! "return")
-(tk-check "the win starts the next rung" (screen) 'play)
+(tk-check "the win starts the next rung" (screen) 'play-screen)
 (tk-check "the next recipe" (config-target-lines (game-config *game*)) 10)
 (tk-check "the next level key" *campaign-level-key* "ascent:ten-lines")
 
@@ -771,7 +771,7 @@
 
 ;; At a game over, RETURN goes back to the title (a loss ends the ladder).
 (host-type! "return")
-(tk-check "a game over returns to the title" (screen) 'title)
+(tk-check "a game over returns to the title" (screen) 'title-screen)
 
 ;; And ESC on the title closes the door: the loop asks to quit.
 (host-type! "escape")
@@ -854,12 +854,12 @@
 (tk-section "the duel")
 
 (boot-fresh!)
-(show-screen! 'versus (versus-menu))
-(tk-check "the versus screen is on" (screen) 'versus)
+(show-screen! (versus-screen) (versus-menu))
+(tk-check "the versus screen is on" (screen) 'versus-screen)
 (tk-check "the persona menu lists the roster"
           (menu-count *current-menu*) (length (persona-ids)))
 (start-duel! (persona-by-id 'wall))
-(tk-check "the duel screen is on" (screen) 'duel)
+(tk-check "the duel screen is on" (screen) 'duel-screen)
 (tk-assert "both sides are live"
            (and (playing? (duel-left *current-duel*))
                 (playing? (duel-right *current-duel*))))
@@ -917,7 +917,7 @@
       (duel-with-left *current-duel*
         (game-with (duel-left *current-duel*) phase: (over))))
 (set! *current-duel* (duel-exchange *current-duel*))
-(tk-check "the left side's top-out lost the fight" (duel-winner *current-duel*) 'right)
+(tk-check "the left side's top-out lost the fight" (duel-winner *current-duel*) (right-won))
 (host-run-frames! 3)
 (tk-check "the loss is on the record"
           (profile-ref (cdr (assoc "wall" (profile-ref *profile* "records" default: '())))
@@ -932,7 +932,7 @@
       (duel-with-right *current-duel*
         (game-with (duel-right *current-duel*) phase: (over))))
 (set! *current-duel* (duel-exchange *current-duel*))
-(tk-check "the right side's top-out lost the fight" (duel-winner *current-duel*) 'left)
+(tk-check "the right side's top-out lost the fight" (duel-winner *current-duel*) (left-won))
 (host-run-frames! 3)
 (tk-check "the ladder advanced" (profile-ref *profile* "ladder" default: 0) 1)
 (tk-check "the win is on the record"
@@ -1023,20 +1023,20 @@
            (assoc "wall" (profile-ref *profile* "leashes" default: '())))
 
 ;; The ladder's gate: a persona past the next rung refuses, loudly.
-(show-screen! 'versus (versus-menu))
+(show-screen! (versus-screen) (versus-menu))
 (set! *current-menu* (menu-set (versus-menu) 2))   ; The Scholar, two rungs up
 (choose!)
-(tk-check "a locked persona refuses" (screen) 'versus)
+(tk-check "a locked persona refuses" (screen) 'versus-screen)
 (tk-check "the lock kept the ladder" (profile-ref *profile* "ladder" default: 0) 1)
 
 ;; And the next rung accepts: the fight the ladder promised.
 (set! *current-menu* (menu-set (versus-menu) 1))   ; Blitz, the new rung
 (choose!)
-(tk-check "the next rung accepts the challenge" (screen) 'duel)
+(tk-check "the next rung accepts the challenge" (screen) 'duel-screen)
 (tk-check "the opponent is the rung's persona"
           (persona-id *opponent*) 'blitz)
 (close-duel!)
-(tk-check "leaving the duel lands on the title" (screen) 'title)
+(tk-check "leaving the duel lands on the title" (screen) 'title-screen)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the duel's AI re-reads a board that garbage moved                      ;;
@@ -1071,17 +1071,31 @@
         (game-with (duel-left *current-duel*) phase: (over))))
 (set! *current-duel* (duel-exchange *current-duel*))
 (host-tap! "return")
-(tk-check "return on the duel result reaches the title" (screen) 'title)
+(tk-check "return on the duel result reaches the title" (screen) 'title-screen)
 (tk-assert "the forced result settled on the way out" *outcome-recorded?*)
 (tk-check "leaving the duel restores the window" *host-window*
           (list window-width window-height))
+
+;; A raise inside the duel frame must not leave the wide window behind:
+;; the frame's `dynamic-wind` restores the solo window on the way out, the
+;; same way `close-duel!` does on a normal exit.
+(start-duel! (persona-by-id 'wall))
+(tk-check "the duel opened the wide window" *host-window*
+          (list duel-window-width window-height))
+(let ((real-tick tick!))
+  (set! tick! (lambda () (raise 'boom)))
+  (guard (e (#t #t)) (arcade-step!))
+  (set! tick! real-tick))
+(tk-check "a raise inside the duel frame restores the solo window"
+          *host-window* (list window-width window-height))
+(close-duel!)
 
 ;; ESC from a paused duel is the forfeit: a loss, settled once, then out.
 (start-duel! (persona-by-id 'wall))
 (host-tap! "p")
 (tk-assert "p pauses the duel" *duel-paused?*)
 (host-tap! "escape")
-(tk-check "escape from a paused duel forfeits to the title" (screen) 'title)
+(tk-check "escape from a paused duel forfeits to the title" (screen) 'title-screen)
 (tk-assert "the forfeit settled" *outcome-recorded?*)
 
 ;; --------------------------------------------------------------------- ;;
@@ -1128,31 +1142,31 @@
   (boot!))
 
 (boot-with! '())
-(tk-check "a bare boot lands on the title" (screen) 'title)
+(tk-check "a bare boot lands on the title" (screen) 'title-screen)
 
 (boot-with! '((mode . "sprint")))
-(tk-check "a mode alone does not start a match" (screen) 'title)
+(tk-check "a mode alone does not start a match" (screen) 'title-screen)
 
 (boot-with! '((autostart . #t)))
-(tk-check "bare autostart enters play" (screen) 'play)
+(tk-check "bare autostart enters play" (screen) 'play-screen)
 (tk-check "bare autostart is the classic marathon"
-          (config-mode-tag (game-config *game*)) 'marathon)
+          (config-mode (game-config *game*)) (marathon))
 
 (boot-with! '((autostart . #t) (mode . "sprint") (level . 5)))
-(tk-check "autostart with a mode enters play" (screen) 'play)
+(tk-check "autostart with a mode enters play" (screen) 'play-screen)
 (tk-check "the flag mode is the match's mode"
-          (config-mode-tag (game-config *game*)) 'sprint)
+          (config-mode (game-config *game*)) (sprint))
 (tk-check "the flag level is honoured" (game-level *game*) 5)
 
 (boot-with! '((autostart . #t) (level . 3)))
 (tk-check "bare autostart keeps its level wish" (game-level *game*) 3)
 
 (boot-with! '((duel . "wall")))
-(tk-check "a persona flag boots straight into the duel" (screen) 'duel)
+(tk-check "a persona flag boots straight into the duel" (screen) 'duel-screen)
 (close-duel!)
 
 (boot-with! '((duel . "nobody")))
-(tk-check "an unknown persona refuses to the title" (screen) 'title)
+(tk-check "an unknown persona refuses to the title" (screen) 'title-screen)
 
 (boot-with! '((ai . #t) (director . #t)))
 (tk-check "the ai flag flips the toggle" *ai-enabled?* #t)

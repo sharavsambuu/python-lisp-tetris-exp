@@ -74,9 +74,9 @@ def test_t82_clear_particles_drop_trail_and_lock_flash_render_and_decay():
     run("(define g (started-game seed: 1))", env=env)
     run("(view-reset!)", env=env)
 
-    run("(view-drop-trail! 'left 10)", env=env)
-    run("(view-lock-flash! 'left)", env=env)
-    run("(view-clear-beam! 'left '(18 19))", env=env)
+    run("(view-drop-trail! (left-side) 10)", env=env)
+    run("(view-lock-flash! (left-side))", env=env)
+    run("(view-clear-beam! (left-side) '(18 19))", env=env)
     assert run("(view-busy? g)", env=env) is True
 
     draw_log.clear()

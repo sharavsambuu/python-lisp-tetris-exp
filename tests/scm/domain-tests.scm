@@ -440,9 +440,9 @@
 ;; A mode's scoring policy is one constant record, not a fresh allocation
 ;; per read; an unknown tag falls back to marathon.
 (assert "a mode's scoring policy is a constant"
-        (eq? (scoring-policy-for 'marathon) (scoring-policy-for 'marathon)))
+        (eq? (scoring-policy-for (marathon)) (scoring-policy-for (marathon))))
 (assert "an unknown tag falls back to marathon"
-        (eq? (scoring-policy-for 'nope) (scoring-policy-for 'marathon)))
+        (eq? (scoring-policy-for 'nope) (scoring-policy-for (marathon))))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  plan — the AI's pure arithmetic                                       ;;
@@ -750,12 +750,12 @@
 ;; one, a triple two, a Tetris four. The sprint's whole diff is one row —
 ;; nothing sends at all, the race is the target. The combo escalates and
 ;; caps; the b2b bonus is a named one.
-(check (attack-rows-for-clear (attack-table-for 'marathon) 1) 0)
-(check (attack-rows-for-clear (attack-table-for 'marathon) 2) 1)
-(check (attack-rows-for-clear (attack-table-for 'marathon) 3) 2)
-(check (attack-rows-for-clear (attack-table-for 'marathon) 4) 4)
-(check (attack-rows-for-clear (attack-table-for 'sprint) 2) 0)
-(check (attack-rows-for-clear (attack-table-for 'sprint) 4) 0)
+(check (attack-rows-for-clear (attack-table-for (marathon)) 1) 0)
+(check (attack-rows-for-clear (attack-table-for (marathon)) 2) 1)
+(check (attack-rows-for-clear (attack-table-for (marathon)) 3) 2)
+(check (attack-rows-for-clear (attack-table-for (marathon)) 4) 4)
+(check (attack-rows-for-clear (attack-table-for (sprint)) 2) 0)
+(check (attack-rows-for-clear (attack-table-for (sprint)) 4) 0)
 (check (combo-attack-rows 1) 0)
 (check (combo-attack-rows 3) 1)
 (check (combo-attack-rows 8) 4)
@@ -768,13 +768,13 @@
 ;; `(b2b)` fact stays the edge's chain-opening announcement.
 (let ((g (game-with (started-game seed: 1)
                     journal: (list (combo 2) (cleared '(0 1) #t)))))
-  (check (journal-attack (attack-table-for 'marathon) g) 3))
+  (check (journal-attack (attack-table-for (marathon)) g) 3))
 
 ;; A linked Tetris sends its bonus on EVERY link, not just the opening.
 (let ((g (game-with (started-game seed: 1)
                     journal: (list (cleared '(0 1 2 3) #t)
                                    (cleared '(0 1 2 3) #t)))))
-  (check (journal-attack (attack-table-for 'marathon) g) 10))
+  (check (journal-attack (attack-table-for (marathon)) g) 10))
 
 ;; The offset rule: a simultaneous exchange cancels — equal attacks land
 ;; nowhere, and both journals drain exactly once.
@@ -821,7 +821,7 @@
        (armed (duel-with-left decided
                              (game-with (duel-left decided)
                                         journal: (list (cleared '(0 1 2) #f))))))
-  (assert "the top-out decided the duel" (eq? (duel-winner decided) 'left))
+  (assert "the top-out decided the duel" (equal? (duel-winner decided) (left-won)))
   (assert "a decided duel is returned untouched"
           (eq? (duel-exchange armed) armed))
   (check (length (game-journal (duel-left (duel-exchange armed)))) 1))

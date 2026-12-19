@@ -92,9 +92,11 @@ with the real dt:
 (define *flash-rgb* #f)
 (define *flash-ms* 0)
 (define *displayed-score* 0)
-(define *clear-beam-rows* '())
-(define *clear-beam-ms* 0)
 (define *hold-pulse-ms* 0)
+;; the per-side rails (beam, garbage meter, drop trail, lock flash):
+;; one record per side, so a duel's two wells never share a timer
+(define *left-rail* (make-fresh-rail))
+(define *right-rail* (make-fresh-rail))
 ```
 
 The decay step shrinks the shake geometrically, burns the flash and beam
@@ -103,7 +105,7 @@ timers down by dt, and eases the score ticker toward the real score:
 ```scheme
 ;; The ticker chases the real score: an eighth of the gap per frame,
 ;; at least one, so a small gain still visibly rolls.
-(let ((target (game-score st)))
+(let ((target (game-score game)))
   (cond ((> *displayed-score* target) (set! *displayed-score* target))
         ((< *displayed-score* target)
          (set! *displayed-score*
@@ -157,12 +159,13 @@ And the rail tells the loop when it still owes frames:
 ;; pulse decaying, the ticker short of the real score, or a danger pulse
 ;; breathing. The conductor repaints while this answers true, so an
 ;; animation finishes even though "nothing happened" in the match.
-(define (view-busy? st)
+(define (view-busy? game)
   (or (> *flash-ms* 0)
-      (> *clear-beam-ms* 0)
+      (rail-busy? *left-rail*)
+      (rail-busy? *right-rail*)
       (> *hold-pulse-ms* 0)
-      (not (= *displayed-score* (game-score st)))
-      (danger-tint? st)))
+      (not (= *displayed-score* *ticker-target*))
+      (and (danger-tint? game) (<= *danger-paint-ms* 0))))
 ```
 
 This is the bridge between the dirty-flag optimization (chapter 6) and
@@ -180,7 +183,7 @@ The conductor reads the drained journal and pays out
 (let ((rgb (or (cadr (assq (length rows) *clear-palette*)) '(200 200 210))))
   (view-flash! rgb (+ *clear-flash-base-ms*
                       (* *clear-flash-per-line-ms* (length rows))))
-  (view-clear-beam! rows))
+  (view-clear-beam! (left-side) rows))
 ```
 
 Note the palette lookup — keyed by the *count* of cleared rows, so a tetris
@@ -228,13 +231,15 @@ escape calls `back!` — and `back!` is the whole navigation stack:
 
 ```scheme
 (define (back!)
-  (case *current-screen*
-    ((title) (quit!))
-    (else (show-screen! 'title (title-menu)))))
+  (variant-match *current-screen*
+    ((title-screen) (quit!))
+    (else (show-screen! (title-screen) (title-menu)))))
 ```
 
-`choose!` is where data becomes a match: the cursor's entry carries a tag
-(`'campaign`, `'mode`, `'free`, …) and each tag starts the thing it names.
+`choose!` is where data becomes a match: the cursor's entry carries a
+`menu-action` variant (`(open-campaign c)`, `(choose-mode m)`,
+`(choose-level n)`, …) and each case starts the thing it names — one
+exhaustive `variant-match`, no `else`.
 Because menus are values, a menu is trivially testable — build one, move,
 assert the cursor.
 
@@ -244,19 +249,20 @@ Every polled event flows through one `dispatch-key!`:
 
 ```scheme
 (define (dispatch-key! key)
-  (case *current-screen*
-    ((title) (menu-key! key))
-    ((campaign) (menu-key! key))
-    ((mode) (menu-key! key))
-    ((level) (menu-key-with-level! key))
-    ((play) (play-key! key))
-    (else #f)))
+  (variant-match *current-screen*
+    ((title-screen) (menu-key! key))
+    ((campaign-screen) (menu-key! key))
+    ((versus-screen) (menu-key! key))
+    ((mode-screen) (menu-key! key))
+    ((level-screen) (menu-key-with-level! key))
+    ((play-screen) #f)
+    ((duel-screen) #f)))
 ```
 
 and `play-key!` dispatches on *phase* — steering keys while live, onward keys
 when over, resume keys when paused. Input handling is a two-level dispatch
-(screen × phase) and nothing else. When a new screen appears, the compiler of
-the `case` is the checklist.
+(screen × phase) and nothing else. When a new screen appears, the
+`variant-match` over the closed `screen` variant is the checklist.
 
 ## Exercises
 

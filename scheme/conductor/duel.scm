@@ -54,8 +54,11 @@
     (define *leash-threshold* 0.03)
 
     (define (start-duel! persona)
-      (guard (e (#t
-                 (show-screen! 'title (title-menu))
+      ;; A refused duel lands back on the title; the batch's own abort
+      ;; (`'screen-changed`) is not a refusal and must pass through.
+      (guard (e ((eq? e 'screen-changed) (raise e))
+                (#t
+                 (show-screen! (title-screen) (title-menu))
                  (display "duel refused: ")
                  (display (describe-condition e))
                  (newline)))
@@ -85,12 +88,13 @@
           (set! *duel-director-last-ms* 0))
         (set! *duel-paused?* #f)
         (set! *outcome-recorded?* #f)
-        (set! *current-screen* 'duel)
+        (set! *current-screen* (duel-screen))
         (set! *repaint-needed?* #t)
         (reset-ai!)
         (view-reset!)
-        (open-window! duel-window-width window-height "Scheme Tetris — duel")
-        (sfx! "start")))
+        (ensure-duel-window!)
+        (sfx! "start")
+        (abort-screen-change!)))
 
     (define (close-duel!)
       (set! *current-duel* #f)
@@ -99,8 +103,8 @@
       (set! *duel-director* #f)
       (set! *opponent-budget-scale* 1)
       (set! *opponent-pace* 1)
-      (open-window! window-width window-height "Scheme Tetris — shs DSL")
-      (show-screen! 'title (title-menu)))
+      (ensure-solo-window!)
+      (show-screen! (title-screen) (title-menu)))
 
     ;; The player's keys, minus the ones the duel answers itself (the
     ;; pause, the quit) and the solo-only controls: the AI toggle
@@ -110,18 +114,18 @@
     ;; playing — and leave the leash's clock ahead of the fresh match,
     ;; so the duel director stops correcting. In the duel these keys
     ;; are inert; the steering keys are everything else.
-    (define (duel-events st evs)
-      (apply-events! st
+    (define (duel-events game events)
+      (apply-events! game
                     (srfi-1:filter
-                     (lambda (ev)
-                       (let ((type (cadr (assq type: ev))))
-                         (case type
+                     (lambda (event)
+                       (let ((event-type (cadr (assq type: event))))
+                         (case event-type
                            ((quit) #f)
                            ((key-down)
-                            (let ((k (cadr (assq key: ev))))
-                              (not (member k '("escape" "p" "a" "d" "r")))))
+                            (let ((pressed (cadr (assq key: event))))
+                              (not (member pressed '("escape" "p" "a" "d" "r")))))
                            (else #t))))
-                     evs)))
+                     events)))
 
     ;; The two shared moves: pausing a live duel, and leaving a result.
     (define (duel-pause!)
@@ -137,8 +141,8 @@
     ;; state disappears, or the record is lost on the way out.
     (define (duel-leave-result!)
       (if *outcome-recorded?* #f (settle-duel!))
-      (close-duel!)
-      (sfx! "menu-select"))
+      (sfx! "menu-select")
+      (close-duel!))
 
     (define (duel-key! key)
       (cond ((and (not (duel-over? *current-duel*)) *duel-paused?*)
@@ -185,7 +189,9 @@
     (define (settle-duel!)
       (set! *outcome-recorded?* #t)
       (set! *repaint-needed?* #t)
-      (let ((won (eq? (duel-winner *current-duel*) 'left)))
+      (let ((won (variant-match (duel-winner *current-duel*)
+                     ((left-won) #t)
+                     (else #f))))
         (when *profile* (let* ((id (symbol->string (persona-id *opponent*)))
                    (records (profile-ref *profile* "records" default: '()))
                    (entry (assoc id records))
@@ -210,7 +216,7 @@
                                                    (cons "margin"
                                                          (if won (max margin diff) margin))))
                                        (srfi-1:filter
-                                        (lambda (e) (not (equal? (car e) id)))
+                                        (lambda (entry) (not (equal? (car entry) id)))
                                         records))))
               (if (and won (= rank ladder) (< ladder (length (persona-ids))))
                   (set! *profile* (profile-set *profile* "ladder" (+ ladder 1)))
@@ -231,8 +237,8 @@
                       (profile-set *profile* "leashes"
                                    (cons (cons id new-band)
                                          (srfi-1:filter
-                                          (lambda (e)
-                                            (not (equal? (car e) id)))
+                                          (lambda (entry)
+                                            (not (equal? (car entry) id)))
                                           (profile-ref *profile*
                                                        "leashes" default: '()))))))
               (profile-save!)))))
@@ -280,32 +286,52 @@
     ;; game-over/victory sound. Awarding the same fact on the per-side rail
     ;; would speak it twice. Everything else — a command, a lock gravity
     ;; produced, a clear — is the rail's.
-    (define (duel-awardable? ev)
-      (variant-match ev
+    (define (duel-awardable? event)
+      (variant-match event
         ((game-over) #f)
         ((victory) #f)
         (else #t)))
 
+    ;; One frame of the fight, with the window as an invariant of the
+    ;; frame's dynamic extent: `ensure-duel-window!` before, and — if the
+    ;; frame does NOT finish normally (a raise in the painter, an abort) —
+    ;; the solo window restored on the way out. `close-duel!` already
+    ;; restores it on every normal exit; the wind covers the abnormal one,
+    ;; so a crash mid-duel cannot leave a 1088-wide window with no duel in
+    ;; it. A frame that finishes normally leaves the window alone (the next
+    ;; frame's ensure would only re-open it; `open-window!` recreates the
+    ;; display).
     (define (duel-frame)
+      (let ((finished? #f))
+        (dynamic-wind
+          ensure-duel-window!
+          (lambda ()
+            (duel-frame-body)
+            (set! finished? #t))
+          (lambda ()
+            (unless finished? (ensure-solo-window!))))))
+
+    (define (duel-frame-body)
       (let* ((dt (tick!))
-             (evs (poll-events!)))
+             (events (bot-events (poll-events!))))
         (view-fx-step! dt (duel-left *current-duel*))
         ;; Keys can LEAVE the fight (the result's RETURN/ESC, a pause's
-        ;; forfeit), and `close-duel!` answers no duel at all. A poll may
-        ;; carry several events, so the loop stops the moment the screen
-        ;; changes — touching `*current-duel*` after that is the crash.
-        (let loop ((rest evs))
-          (if (or (null? rest) (not (eq? *current-screen* 'duel)))
-              #f
-              (begin
-                (let ((type (cadr (assq type: (car rest)))))
-                  (case type
-                    ((quit) (quit!))
-                    ((key-down)
-                     (duel-key! (cadr (assq key: (car rest)))))
-                    (else #f)))
-                (loop (cdr rest)))))
-        (if (not (eq? *current-screen* 'duel))
+        ;; forfeit): `close-duel!` calls `show-screen!`, which aborts this
+        ;; batch's abort — the rest of the poll is not processed,
+        ;; and the frame guard below sees the screen is no longer the duel's
+        ;; and stops before touching a `*current-duel*` that is now #f.
+        (with-batch-abort
+         (lambda ()
+           (let loop ((rest events))
+             (unless (null? rest)
+               (let ((event-type (cadr (assq type: (car rest)))))
+                 (case event-type
+                   ((quit) (quit!))
+                   ((key-down)
+                    (duel-key! (cadr (assq key: (car rest)))))
+                   (else #f)))
+               (loop (cdr rest))))))
+        (if (not (showing? (duel-screen)))
             #f
             (begin
               (when (and (not *duel-paused?*) (not (duel-over? *current-duel*))) (begin
@@ -317,7 +343,7 @@
                     (duel-direct!)
                     (set! *current-duel*
                           (duel-with-left *current-duel*
-                            (duel-events (duel-left *current-duel*) evs)))
+                            (duel-events (duel-left *current-duel*) events)))
                     (if (playing? (duel-right *current-duel*))
                         (set! *current-duel*
                               (duel-with-right *current-duel*
@@ -348,10 +374,10 @@
                     (let ((jl (game-journal (duel-left *current-duel*)))
                           (jr (game-journal (duel-right *current-duel*))))
                       (if (not (null? jl))
-                          (duel-award! 'left (srfi-1:filter duel-awardable? (reverse jl)))
+                          (duel-award! (left-side) (srfi-1:filter duel-awardable? (reverse jl)))
                           #f)
                       (if (not (null? jr))
-                          (duel-award! 'right (srfi-1:filter duel-awardable? (reverse jr)))
+                          (duel-award! (right-side) (srfi-1:filter duel-awardable? (reverse jr)))
                           #f))
                     (set! *current-duel* (duel-exchange *current-duel*))))
               ;; The settle: the fight may have been decided inside the frame

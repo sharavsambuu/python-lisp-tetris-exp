@@ -23,22 +23,22 @@
     ;; is the walk the code always paid. The tables never change, so
     ;; the memos never go stale.
     (define *lay-memo* (cons #f #f))
-    (define (lay k)
-      (if (eq? (car *lay-memo*) k)
+    (define (lay key)
+      (if (eq? (car *lay-memo*) key)
           (cdr *lay-memo*)
-          (let ((v (cdr (assq k layout))))
-            (set-car! *lay-memo* k)
-            (set-cdr! *lay-memo* v)
-            v)))
+          (let ((value (cdr (assq key layout))))
+            (set-car! *lay-memo* key)
+            (set-cdr! *lay-memo* value)
+            value)))
 
     (define *color-memo* (cons #f #f))
-    (define (color k)
-      (if (eq? (car *color-memo*) k)
+    (define (color key)
+      (if (eq? (car *color-memo*) key)
           (cdr *color-memo*)
-          (let ((v (cdr (assq k colors))))
-            (set-car! *color-memo* k)
-            (set-cdr! *color-memo* v)
-            v)))
+          (let ((value (cdr (assq key colors))))
+            (set-car! *color-memo* key)
+            (set-cdr! *color-memo* value)
+            value)))
 
     ;; The piece's color is a string->keyword conversion plus the walk,
     ;; paid per settled cell on a board rebuild — the memo keeps the
@@ -47,10 +47,10 @@
     (define (piece-color name)
       (if (eq? (car *piece-color-memo*) name)
           (cdr *piece-color-memo*)
-          (let ((v (color (string->keyword (symbol->string name)))))
+          (let ((value (color (string->keyword (symbol->string name)))))
             (set-car! *piece-color-memo* name)
-            (set-cdr! *piece-color-memo* v)
-            v)))
+            (set-cdr! *piece-color-memo* value)
+            value)))
 
     (define window-width 640)
     (define window-height 640)
@@ -97,14 +97,14 @@
     ;; in O(1) and is replaced, not mutated, when it outgrows its bound).
     (define *fit-cache* (make-hash-table equal?))
     (define (fit-size s size max-w)
-      (let ((k (list s size max-w)))
-        (or (hash-table-ref/default *fit-cache* k #f)
+      (let ((key (list s size max-w)))
+        (or (hash-table-ref/default *fit-cache* key #f)
             (let ((sz (let loop ((cur size))
                         (if (or (<= cur 10) (<= (text-width s cur) max-w))
                             cur
                             (loop (- cur 1))))))
               (when (> (hash-table-size *fit-cache*) 48) (set! *fit-cache* (make-hash-table equal?)))
-              (hash-table-set! *fit-cache* k sz)
+              (hash-table-set! *fit-cache* key sz)
               sz))))
 
     ;; `draw-text!` with a width budget: the type scales to fit, the

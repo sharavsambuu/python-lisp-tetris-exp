@@ -30,6 +30,9 @@
           duel-left
           duel-right
           duel-winner
+          left-won
+          right-won
+          undecided
           duel-over?
           duel-with-left
           duel-with-right
@@ -50,13 +53,22 @@
       (right duel-right)
       (winner duel-winner))
 
+    ;; Who took the fight, as a closed set: the left side, the right side,
+    ;; or nobody yet. A decided duel stays decided.
+    (define-variant winner (left-won) (right-won) (undecided))
+
     ;; A duel is born undecided; once decided, it stays decided.
-    (define (make-duel left right) (wrap-duel left right #f))
+    (define (make-duel left right) (wrap-duel left right (undecided)))
 
-    (define (duel-with-left d m) (wrap-duel m (duel-right d) (duel-winner d)))
-    (define (duel-with-right d m) (wrap-duel (duel-left d) m (duel-winner d)))
+    (define (duel-with-left duel left) (wrap-duel left (duel-right duel) (duel-winner duel)))
+    (define (duel-with-right duel right) (wrap-duel (duel-left duel) right (duel-winner duel)))
 
-    (define (duel-over? d) (not (not (duel-winner d))))
+    (define (duel-undecided? duel)
+      (variant-match (duel-winner duel)
+        ((undecided) #t)
+        (else #f)))
+
+    (define (duel-over? duel) (not (duel-undecided? duel)))
 
     ;; ---------------------------------------------------------------- ;;
     ;;  The attack table, as data                                        ;;
@@ -73,10 +85,10 @@
     ;; nothing sends, because the race is against the target line, not
     ;; the opponent's stack. A mode that mutes garbage is a mode whose
     ;; table says so, not a mode with a flag.
-    (define (attack-table-for mode-tag)
-      (if (eq? mode-tag 'sprint)
-          '((1 . 0) (2 . 0) (3 . 0) (4 . 0))
-          default-attack-table))
+    (define (attack-table-for mode)
+      (variant-match mode
+        ((sprint) '((1 . 0) (2 . 0) (3 . 0) (4 . 0)))
+        (else default-attack-table)))
 
     ;; A clear's worth of rows, read off a table. An entry that is not in
     ;; the table sends nothing: the closed table means a new clear size
@@ -148,28 +160,30 @@
     ;; reruns: a re-run returns the duel untouched — no drain, no garbage
     ;; on a finished fight. If both sides are somehow down, the right's
     ;; top-out answers to the left — deterministic either way.
-    (define (duel-exchange d)
-      (if (duel-winner d)
-          d
-          (let* ((l (duel-left d))
-                 (r (duel-right d))
-                 (la (journal-attack
-                      (attack-table-for (config-mode-tag (game-config l))) l))
-                 (ra (journal-attack
-                      (attack-table-for (config-mode-tag (game-config r))) r))
-                 (l0 (journal-drained l))
-                 (r0 (journal-drained r))
-                 (differ (- la ra)))
-            (let* ((l1 (if (and (< differ 0) (not (over? l0)))
-                           (result-unwrap-or (receive-garbage l0 (- differ)) l0)
-                           l0))
-                   (r1 (if (and (> differ 0) (not (over? r0)))
-                           (result-unwrap-or (receive-garbage r0 differ) r0)
-                           r0))
-                   (d1 (duel-with-right (duel-with-left d l1) r1)))
-              (cond ((over? r1) (wrap-duel l1 r1 'left))
-                    ((over? l1) (wrap-duel l1 r1 'right))
-                    (else d1))))))
+    (define (duel-exchange duel)
+      (if (not (duel-undecided? duel))
+          duel
+          (let* ((left (duel-left duel))
+                 (right (duel-right duel))
+                 (left-attack (journal-attack
+                               (attack-table-for (config-mode (game-config left))) left))
+                 (right-attack (journal-attack
+                                (attack-table-for (config-mode (game-config right))) right))
+                 (left-drained (journal-drained left))
+                 (right-drained (journal-drained right))
+                 (differ (- left-attack right-attack)))
+            (let* ((left-after (if (and (< differ 0) (not (over? left-drained)))
+                                   (result-unwrap-or (receive-garbage left-drained (- differ))
+                                                     left-drained)
+                                   left-drained))
+                   (right-after (if (and (> differ 0) (not (over? right-drained)))
+                                    (result-unwrap-or (receive-garbage right-drained differ)
+                                                      right-drained)
+                                    right-drained))
+                   (exchanged (duel-with-right (duel-with-left duel left-after) right-after)))
+              (cond ((over? right-after) (wrap-duel left-after right-after (left-won)))
+                    ((over? left-after) (wrap-duel left-after right-after (right-won)))
+                    (else exchanged))))))
 
     ;; One tick of the two worlds: both matches take `dt` of world time —
     ;; gravity, the clock, the victory checks, each on its own track — but
@@ -180,12 +194,12 @@
     ;;
     ;; The dt goes to both sides whole: the conductor calls this once a
     ;; frame, and the symmetry is the point.
-    (define (duel-advance d dt)
-      (let ((l (result-unwrap-or (step-time (duel-left d) dt) (duel-left d)))
-            (r (result-unwrap-or (step-time (duel-right d) dt) (duel-right d))))
-        (duel-with-right (duel-with-left d l) r)))
+    (define (duel-advance duel dt)
+      (let ((left (result-unwrap-or (step-time (duel-left duel) dt) (duel-left duel)))
+            (right (result-unwrap-or (step-time (duel-right duel) dt) (duel-right duel))))
+        (duel-with-right (duel-with-left duel left) right)))
 
     ;; One full tick of the fight: advance, then exchange.
-    (define (duel-step d dt)
-      (duel-exchange (duel-advance d dt)))))
+    (define (duel-step duel dt)
+      (duel-exchange (duel-advance duel dt)))))
 

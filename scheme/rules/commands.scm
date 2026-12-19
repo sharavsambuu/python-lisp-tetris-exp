@@ -36,8 +36,8 @@
       (hold-piece)
       (restart))
 
-    (define (command-name c)
-      (variant-match c
+    (define (command-name command)
+      (variant-match command
         ((left) "left")
         ((right) "right")
         ((down) "down")

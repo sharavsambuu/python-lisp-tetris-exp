@@ -11,17 +11,17 @@
     ;; The rails are per side (beam, meter); the flash and the shake are
     ;; the window's — one veil, one thud.
 
-    (define (draw-opponent! st persona)
-      (let* ((ox (lay duel-board-x:))
-             (px (lay duel-panel-x:)))
-        (draw-panel! px (tr 'hud-next))
-        (let ((cx (+ px (quotient (lay panel-w:) 2))))
-          (let loop ((names (bag-peek (game-bag st) 3)) (i 0))
+    (define (draw-opponent! game persona)
+      (let* ((origin-x (lay duel-board-x:))
+             (panel-x (lay duel-panel-x:)))
+        (draw-panel! panel-x (tr 'hud-next))
+        (let ((column (+ panel-x (quotient (lay panel-w:) 2))))
+          (let loop ((names (bag-peek (game-bag game) 3)) (i 0))
             (if (null? names)
                 #f
                 (begin
                   (draw-preview! (car names)
-                                 cx
+                                 column
                                  (+ 80 (* i 52))
                                  preview-mini-next
                                  (piece-color (car names)))
@@ -31,26 +31,26 @@
         ;; the NEXT panel under the previews, not at the well's origin:
         ;; painted there it landed INSIDE the opponent's board and the
         ;; falling cells drew over it.
-        (draw-text-fit! ox 26
+        (draw-text-fit! origin-x 26
                         (persona-name persona)
                         22 (color accent:)
-                        (- duel-window-width ox 8))
-        (draw-text-fit! px 212
-                        (tr-fmt 'overlay-lines (game-lines st))
+                        (- duel-window-width origin-x 8))
+        (draw-text-fit! panel-x 212
+                        (tr-fmt 'overlay-lines (game-lines game))
                         18 (color dim:)
-                        (- duel-window-width px 8))
-        (draw-playing-field! st ox 'right)))
+                        (- duel-window-width panel-x 8))
+        (draw-playing-field! game origin-x (right-side))))
 
     (define (draw-duel! duel persona)
       (clear-screen! (color bg:))
-      (let ((l (duel-left duel)))
+      (let ((left (duel-left duel)))
         ;; The player's side is the whole solo picture: HOLD and NEXT both
         ;; tell them what the opponent's AI already knows.
-        (draw-hold! l)
-        (draw-next! l)
-        (draw-stats! l)
+        (draw-hold! left)
+        (draw-next! left)
+        (draw-stats! left)
         (draw-hint! rows: duel-command->key)
-        (draw-playing-field! l (lay board-x:) 'left))
+        (draw-playing-field! left (lay board-x:) (left-side)))
       (draw-opponent! (duel-right duel) persona)
       (variant-match (game-phase (duel-left duel))
         ((paused)
@@ -61,7 +61,9 @@
                 (list (tr 'overlay-esc-forfeit) 20))))
         (else
          (if (duel-over? duel)
-             (let* ((won (eq? (duel-winner duel) 'left))
+             (let* ((won (variant-match (duel-winner duel)
+                            ((left-won) #t)
+                            (else #f)))
                     (headline (if won
                                   (tr 'overlay-duel-won)
                                   (tr-fmt 'overlay-duel-lost

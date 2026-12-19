@@ -36,6 +36,7 @@
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
         (srfi 88)
         (srfi 27)
+        (srfi 158)
         (tetris result)
         (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris game)
         (tetris duel) (tetris roster)
@@ -46,7 +47,7 @@
     ;;  The session — the edge's own state, never inside a match record    ;;
     ;; ---------------------------------------------------------------- ;;
 
-    (define *current-screen* 'title)   ;; title | campaign | mode | level | play
+    (define *current-screen* (title-screen))   ;; a screen: title/campaign/mode/level/play/versus/duel
     ;; The current menu — a menu record (make-menu lives in screens.scm; the
     ;; conductor's files share one interaction environment, screens.scm loads
     ;; first).
@@ -56,7 +57,17 @@
     (define *best-scores* '())       ;; ((label score) ...) — this session's bests
     (define *current-campaign* #f)     ;; the campaign whose levels the screen shows
     (define *current-challenge* #f)    ;; the challenge the live match was built from
-    (define *match-origin* 'free)    ;; free | campaign
+    ;; Where a match came from: free play's own scoreboard, or a campaign
+    ;; rung's ladder. `settle-match!` reads it to know what a result means.
+    (define-variant origin (free-play) (campaign-run))
+
+    (define (free-play-origin? origin)
+      (variant-match origin ((free-play) #t) ((campaign-run) #f)))
+
+    (define (campaign-origin? origin)
+      (variant-match origin ((free-play) #f) ((campaign-run) #t)))
+
+    (define *match-origin* (free-play))
     (define *campaign-level-key* #f)  ;; the campaign level key being played, if any
     (define *campaign-level-index* #f)
     (define *campaign-levels-won* '())        ;; the campaign levels already won
@@ -105,16 +116,21 @@
     ;; raises a named condition; the guard at the call site shows the
     ;; message instead of dying.
     (define (start-match! mode-name options origin challenge key index)
-      (guard (e (#t
+      ;; A refused start lands back on the title; the batch's own abort
+      ;; (`'screen-changed`) is not a refusal and must pass through.
+      (guard (e ((eq? e 'screen-changed) (raise e))
+                (#t
                  ;; The refusal must leave a HEALTHY title: the menu value
                  ;; rebuilt, the flag dirty. Only assigning the symbol here
                  ;; froze whatever screen the player was on — and, on a cold
                  ;; boot with a bad --mode, left the never-built empty menu,
-                 ;; whose first RETURN crashed.
-                 (show-screen! 'title (title-menu))
+                 ;; whose first RETURN crashed. The message prints first:
+                 ;; `show-screen!` aborts the frame's prompt when there is
+                 ;; one, and an abort skips the forms after it.
                  (display "match refused: ")
                  (display (describe-condition e))
-                 (newline)))
+                 (newline)
+                 (show-screen! (title-screen) (title-menu))))
         (let ((seed (or *pending-seed* (new-seed))))
           ;; The host's --seed steers the FIRST match of the session and
           ;; then expires: a pinned seed is a test's handle and a replay
@@ -128,36 +144,37 @@
           (set! *campaign-level-index* index)
           (set! *repaint-needed?* #t)
           (set! *outcome-recorded?* #f)
-          (set! *current-screen* 'play)
+          (set! *current-screen* (play-screen))
           (set! *director-last-ms* 0)   ; the cooldown restarts with the match
           (set! *pieces-locked* 0)      ; the AI's piece key is per match
           (reset-ai!)
           (view-reset!)
-          (sfx! "start"))))
+          (sfx! "start")
+          (abort-screen-change!))))
 
     (define (describe-condition e)
       ;; A raised condition is a list of irritants, or an error object —
       ;; both render as the message the player can act on.
-      (cond ((list? e) (join " " (map ->text e)))
+      (cond ((list? e) (join " " (map as-text e)))
             ((error-object? e) (error-object-message e))
-            (else (->text e))))
+            (else (as-text e))))
     ;; A finished match: free play records a best, a campaign level marks
     ;; its rung done. Both are edge state — the match record stays a value.
-    (define (settle-match! st)
-      (let ((label (mode-label (game-config st))))
+    (define (settle-match! game)
+      (let ((label (mode-label (game-config game))))
         ;; The best is FREE PLAY's scoreboard: a campaign's score is the
         ;; rung's, and recording it here leaked ladder wins (and ladder
         ;; losses) into the mode list the title decorates.
-        (when (eq? *match-origin* 'free) (let ((prev (best-for *best-scores* label)))
-              (set! *best-scores* (record-best *best-scores* label (game-score st)))
+        (when (free-play-origin? *match-origin*) (let ((prev (best-for *best-scores* label)))
+              (set! *best-scores* (record-best *best-scores* label (game-score game)))
               ;; A beaten best is worth a moment: the result overlay wears
               ;; its badge, and the speaker has its own little fanfare.
-              (if (and (> (game-score st) 0) (> (game-score st) prev))
+              (if (and (> (game-score game) 0) (> (game-score game) prev))
                   (begin (view-new-best!) (sfx! "record"))
                   #f)))
-        (when (and (eq? *match-origin* 'campaign)
+        (when (and (campaign-origin? *match-origin*)
                  *campaign-level-key*
-                 (won? st)) (begin
+                 (won? game)) (begin
               (set! *campaign-levels-won* (mark-done *campaign-levels-won* *campaign-level-key*))
               #t))
         ;; The settle is the save point: the outcome is final, so the
@@ -187,14 +204,14 @@
     ;; discipline as the duel's leash: the pressure read is a cell
     ;; walk, and the director speaks at most once a second, so the
     ;; read rides the cadence, not the frame.
-    (define (direct! st)
-      (if (>= (- (game-elapsed-ms st) *director-last-ms*) *director-cooldown*)
-          (let ((m (director-pace *director-config* (pressure st))))
-            (set! *director-last-ms* (game-elapsed-ms st))
-            (if (>= (abs (- m (game-pace-multiplier st))) *director-pace-epsilon*)
-                (with-event (game-with st pace-multiplier: m) (paced m))
-                st))
-          st))
+    (define (direct! game)
+      (if (>= (- (game-elapsed-ms game) *director-last-ms*) *director-cooldown*)
+          (let ((pace (director-pace *director-config* (pressure game))))
+            (set! *director-last-ms* (game-elapsed-ms game))
+            (if (>= (abs (- pace (game-pace-multiplier game))) *director-pace-epsilon*)
+                (with-event (game-with game pace-multiplier: pace) (paced pace))
+                game))
+          game))
 
     ;; One frame of the live match. The order is the discipline: events
     ;; first (a key press lands *before* the gravity of the frame it
@@ -205,14 +222,14 @@
     ;; a pause keypress sets it mid-frame, and the veil must paint this
     ;; frame. Held-key repeats arrived in this frame's events, pumped by
     ;; the host on its own clock.
-    (define (play-frame st)
+    (define (play-frame game)
       (let* ((dt (tick!))
-             (evs (poll-events!)))
-        (set! *game* (apply-events! st evs))
+             (events (bot-events (poll-events!))))
+        (set! *game* (apply-events! game events))
         (ai-step!)
         (when *director-enabled?* (set! *game* (direct! *game*)))
-        (let-values (((st* time-moved) (step-time-v *game* dt)))
-          (set! *game* st*)
+        (let-values (((next-game time-moved) (step-time-v *game* dt)))
+          (set! *game* next-game)
           (view-fx-step! dt *game*)
           (let* ((anything (or *repaint-needed?* time-moved
                                (view-busy? *game*)
@@ -250,15 +267,15 @@
     ;; step-time answers a Result; the loop lives below the railway, so this
     ;; little stair takes it down: state, plus whether time changed anything
     ;; the screen could show.
-    (define (step-time-v st dt)
-      (let ((r (step-time st dt)))
-        (if (result-ok? r)
-            (let ((st* (ok-value r)))
-              (values st*
-                      (or (piece-changed? (game-active-piece st) (game-active-piece st*))
-                          (not (= (quotient (game-elapsed-ms st) 1000)
-                                  (quotient (game-elapsed-ms st*) 1000))))))
-            (values st #f))))
+    (define (step-time-v game dt)
+      (let ((result (step-time game dt)))
+        (if (result-ok? result)
+            (let ((next-game (ok-value result)))
+              (values next-game
+                      (or (piece-changed? (game-active-piece game) (game-active-piece next-game))
+                          (not (= (quotient (game-elapsed-ms game) 1000)
+                                  (quotient (game-elapsed-ms next-game) 1000))))))
+            (values game #f))))
     ;; ---------------------------------------------------------------- ;;
     ;;  The loop                                                           ;;
     ;; ---------------------------------------------------------------- ;;
@@ -273,22 +290,24 @@
     ;; decaying, and repaint when something changed.
     (define (result-step!)
       (let ((dt (tick!))
-            (evs (poll-events!)))
+            (events (bot-events (poll-events!))))
         (view-fx-step! dt *game*)
         ;; One batch, one screen: a key that leaves the match (ESC to
-        ;; title) ends the batch — the rest belongs to the next screen's
-        ;; frame, not to a match that no longer owns the window.
-        (let loop ((rest evs) (screen *current-screen*))
-          (if (or (null? rest) (not (eq? *current-screen* screen)))
-              #f
-              (let ((type (cadr (assq type: (car rest)))))
-                (case type
-                  ((quit) (quit!))
-                  ((key-down)
-                   (play-key! (cadr (assq key: (car rest)))))
-                  (else #f))
-                (loop (cdr rest) screen))))
-        (if (eq? *current-screen* 'play)
+        ;; title) calls `show-screen!`, which aborts this batch's prompt —
+        ;; the rest of the poll belongs to the next screen's frame, not to
+        ;; a match that no longer owns the window.
+        (with-batch-abort
+         (lambda ()
+           (let loop ((rest events))
+             (unless (null? rest)
+               (let ((event-type (cadr (assq type: (car rest)))))
+                 (case event-type
+                   ((quit) (quit!))
+                   ((key-down)
+                    (play-key! (cadr (assq key: (car rest)))))
+                   (else #f)))
+               (loop (cdr rest))))))
+        (if (showing? (play-screen))
             ;; Still the match's screen: paint it, and the drain speaks
             ;; for it.
             (if (or *repaint-needed?* (view-busy? *game*) (not (null? (game-journal *game*))))
@@ -334,24 +353,27 @@
           (set! *outcome-recorded?* #f)))
     (define (menu-step!)
       (let ((dt (tick!))
-            (evs (poll-events!)))
+            (events (bot-events (poll-events!))))
         (view-fx-step! dt *game*)
-        ;; One batch, one screen (the duel frame's own guard): a RETURN
-        ;; that starts a match must not let the same poll's ESC pause
+        ;; One batch, one screen: a key that changes the screen (a RETURN
+        ;; that opens a ladder or starts a match) aborts this batch's prompt
+        ;; — the rest of the poll belongs to the next screen's frame, so a
+        ;; RETURN that starts a match cannot let the same poll's ESC pause
         ;; the brand-new game in its first frame.
-        (let loop ((rest evs) (screen *current-screen*))
-          (if (or (null? rest) (not (eq? *current-screen* screen)))
-              #f
-              (let ((type (cadr (assq type: (car rest)))))
-                (case type
-                  ((quit) (quit!))
-                  ((key-down)
-                   (dispatch-key! (cadr (assq key: (car rest)))))
-                  ((key-repeat)
-                   (dispatch-repeat! (cadr (assq key: (car rest)))))
-                  (else #f))
-                (loop (cdr rest) screen))))
-        (if (and *repaint-needed?* (not (eq? *current-screen* 'play)))
+        (with-batch-abort
+         (lambda ()
+           (let loop ((rest events))
+             (unless (null? rest)
+               (let ((event-type (cadr (assq type: (car rest)))))
+                 (case event-type
+                   ((quit) (quit!))
+                   ((key-down)
+                    (dispatch-key! (cadr (assq key: (car rest)))))
+                   ((key-repeat)
+                    (dispatch-repeat! (cadr (assq key: (car rest)))))
+                   (else #f)))
+               (loop (cdr rest))))))
+        (if (and *repaint-needed?* (not (showing? (play-screen))))
             (begin
               (draw-screen!)
               (set! *repaint-needed?* (quit-requested?)))
@@ -361,10 +383,53 @@
             ;; empty shell between the menus and the board.
             #f)))
 
-    (define (arcade-step!)
-      (cond ((eq? *current-screen* 'play) (play-step!))
-            ((eq? *current-screen* 'duel) (duel-frame))
+    ;; ---------------------------------------------------------------- ;;
+    ;;  One batch, one screen                                             ;;
+    ;; ---------------------------------------------------------------- ;;
+;;
+    ;; A poll can carry several events. The first key that changes the
+    ;; screen ends the batch: `show-screen!` aborts, so the rest of the poll
+    ;; belongs to the next screen's frame — a second RETURN in the same
+    ;; poll must not reach the ladder's `choose!` and start a match in the
+    ;; very frame the ladder opened.
+    ;;
+    ;; The abort is a raised sentinel caught by `with-batch-abort` around the
+    ;; batch's loop, and `*batch-depth*` is how `abort-screen-change!` knows
+    ;; a batch is listening: boot! and the tests' setup calls change the
+    ;; screen outside any batch, where there is nothing to abort and nothing
+    ;; is raised.
+    ;;
+    ;; (This was a SRFI 226 prompt — `call-with-continuation-prompt` +
+    ;; `abort-current-continuation` — for one session. It reads beautifully
+    ;; and it works, but in shslisp 0.3.2 a prompt runs its thunk on a fresh
+    ;; Python thread (the cooperative fiber), and SDL requires the window's
+    ;; video calls on the thread that created the window: the host's event
+    ;; pump and flip then ran on the fiber thread, the main thread never
+    ;; pumped its message queue, and Windows marked the game window "Not
+    ;; Responding". A raise stays on the main thread and ends the batch just
+    ;; the same. See docs/decisions/009-main-thread-frames.md.)
+    (define *batch-depth* 0)
+
+    (define (with-batch-abort thunk)
+      (guard (e ((eq? e 'screen-changed) 'screen-changed))
+        (dynamic-wind
+          (lambda () (set! *batch-depth* (+ *batch-depth* 1)))
+          thunk
+          (lambda () (set! *batch-depth* (- *batch-depth* 1))))))
+
+    (define (abort-screen-change!)
+      (when (> *batch-depth* 0)
+        (raise 'screen-changed)))
+
+    (define (arcade-step-body!)
+      (cond ((showing? (play-screen)) (play-step!))
+            ((showing? (duel-screen)) (duel-frame))
             (else (menu-step!))))
+
+    ;; One frame, on the main thread — the host's window and its message
+    ;; pump live there, so every host call must too.
+    (define (arcade-step!)
+      (arcade-step-body!))
 
     ;; The frame's step ceiling: an honest painted frame costs a few
     ;; thousand interpreter steps, an AI frame a few tens of thousands, and
@@ -381,8 +446,70 @@
     (define (arcade-frame!)
       (call-with-step-budget frame-steps-budget arcade-step!))
 
+    ;; The window's size is a mode — the menus and the solo match keep the
+    ;; 640 window, the duel opens the 1088 one. `open-window!` recreates the
+    ;; display and the clock, so the conductor remembers which mode the
+    ;; window is in and asks the host only when the mode changes: the duel
+    ;; frame's `dynamic-wind` (duel.scm) then "ensures" the wide window on
+    ;; every frame cheaply and restores the solo one when a frame dies
+    ;; mid-flight.
+    (define *window-mode* #f)   ;; #f (not opened yet) | solo | duel
+
+    (define (ensure-solo-window!)
+      (unless (eq? *window-mode* 'solo)
+        (set! *window-mode* 'solo)
+        (open-window! window-width window-height "Scheme Tetris — shs DSL")))
+
+    (define (ensure-duel-window!)
+      (unless (eq? *window-mode* 'duel)
+        (set! *window-mode* 'duel)
+        (open-window! duel-window-width window-height "Scheme Tetris — duel")))
+
+    ;; ---------------------------------------------------------------- ;;
+    ;;  The scripted bot (--play)                                        ;;
+    ;; ---------------------------------------------------------------- ;;
+    ;;
+    ;; A smoke run's player: a cyclic key stream, one key every twelve
+    ;; frames, injected into the frame's poll as an ordinary `key-down`
+    ;; event — so the bot crosses the same keymap, pipeline, journal and
+    ;; speaker a human does. The host only says the bot is wanted (the
+    ;; `play` flag in `boot-config`); the rhythm and the keys are the
+    ;; conductor's. The stream is a coroutine generator (SRFI 158) — the
+    ;; same shape the bag deals its pieces from.
+    (define *bot-keys* '("left" "x" "right" "down" "space" "c" "z" "space"))
+    (define *bot-every* 12)   ;; frames between the bot's key presses
+    (define *bot-on?* #f)
+    (define *bot-frames* 0)
+    (define *bot-stream* #f)  ;; the cyclic key generator, once the bot is on
+
+    (define (bot-key-stream)
+      (make-coroutine-generator
+       (lambda (yield)
+         (let loop ()
+           (for-each yield *bot-keys*)
+           (loop)))))
+
+    ;; The bot is wanted: open its stream and start its frame clock.
+    (define (bot-on!)
+      (set! *bot-on?* #t)
+      (set! *bot-stream* (bot-key-stream))
+      (set! *bot-frames* 0))
+
+    ;; The frame's events, with the bot's key appended when it is due: an
+    ;; event of the host's own shape, so nothing downstream can tell the
+    ;; difference between the bot and a player.
+    (define (bot-events events)
+      (if (not *bot-on?*)
+          events
+          (begin
+            (set! *bot-frames* (+ *bot-frames* 1))
+            (if (= 0 (remainder *bot-frames* *bot-every*))
+                (append events (list (list (list type: 'key-down)
+                                           (list key: (*bot-stream*)))))
+                events))))
+
     (define (arcade-main)
-      (open-window! window-width window-height "Scheme Tetris — shs DSL")
+      (ensure-solo-window!)
       (boot!)
       (let loop ()
         (if (quit-requested?)
@@ -402,23 +529,24 @@
       ;; progress. A locale on the command line still wins over the
       ;; saved one — a flag is a wish the player made just now.
       (profile-load!)
-      (let ((cfg (boot-config)))
-        (define (opt k) (let ((e (assq k cfg))) (if e (cdr e) #f)))
-        (let ((seed (opt 'seed))
-              (mode (opt 'mode))
-              (level (opt 'level))
-              (ai (opt 'ai))
-              (director (opt 'director))
-              (autostart (opt 'autostart))
-              (locale (opt 'locale))
-              (duel (opt 'duel)))
+      (let ((config (boot-config)))
+        (define (option key) (let ((entry (assq key config))) (if entry (cdr entry) #f)))
+        (let ((seed (option 'seed))
+              (mode (option 'mode))
+              (level (option 'level))
+              (ai (option 'ai))
+              (director (option 'director))
+              (autostart (option 'autostart))
+              (locale (option 'locale))
+              (duel (option 'duel)))
           (when seed (set! *pending-seed* seed))
           (when ai (set! *ai-enabled?* #t))
           (when director (set! *director-enabled?* #t))
+          (when (option 'play) (bot-on!))
           ;; The lookahead is on by default; the flag carried #f to turn
           ;; it off. assq, not opt: an absent key and a #f value must
           ;; not be the same answer here.
-          (let ((entry (assq 'lookahead cfg)))
+          (let ((entry (assq 'lookahead config)))
             (when entry (set! *ai-lookahead* (cdr entry))))
           ;; A bad --locale is refused by name and the session keeps
           ;; English: the flag is a wish, not a reason to fail the boot.
@@ -430,20 +558,20 @@
               (set-locale! (string->symbol locale))))
           (cond (duel
                  ;; A --duel persona name boots straight into the fight.
-                 (let ((p (persona-by-id (string->symbol duel))))
-                   (if p
-                       (start-duel! p)
+                 (let ((persona (persona-by-id (string->symbol duel))))
+                   (if persona
+                       (start-duel! persona)
                        (begin
                          (display "unknown persona: ")
                          (display duel)
                          (newline)
-                         (show-screen! 'title (title-menu))))))
+                         (show-screen! (title-screen) (title-menu))))))
                 ((and autostart mode)
                  (set! *free-play-mode* (string->symbol mode))
                  (set! *free-play-level* (or level 1))
                  (start-match! *free-play-mode*
                                (list (list 'starting-level *free-play-level*))
-                               'free #f #f #f))
+                               (free-play) #f #f #f))
                 (autostart
                  ;; A bare --autostart is the classic marathon — but a
                  ;; --level next to it is still a wish the player made,
@@ -452,10 +580,10 @@
                                (if level
                                    (list (list 'starting-level level))
                                    '())
-                               'free #f #f #f))
+                               (free-play) #f #f #f))
                 (else
                  (when mode (begin
                        (display "--mode ignored without --autostart: ")
                        (display mode)
                        (newline)))
-                 (show-screen! 'title (title-menu)))))))
+                 (show-screen! (title-screen) (title-menu)))))))

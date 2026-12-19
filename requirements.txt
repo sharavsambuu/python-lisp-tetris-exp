@@ -1,3 +1,3 @@
 pygame-ce==2.5.8
-git+https://github.com/sharavsambuu/shs-python-scheme-dsl.git@a7c043871a1de5406bcf93a68e546ef3fa70ac77
+git+https://github.com/sharavsambuu/shs-python-scheme-dsl.git
 

@@ -238,7 +238,7 @@ The `,_` wildcard is the SRFI's sharpest edge: **bare symbols are constants
 in this `match`**, matched by name — so the wildcard must be written `,_`.
 The codebase's comments repeat it because everyone writes this bug once.
 
-## 12.7 The `shslisp` additions (28, 64, 125, 152 — and the road to 0.3.0)
+## 12.7 The `shslisp` additions (28, 64, 125, 152, 145, 194, 252 — and the road to 0.3.3)
 
 `shslisp 0.2.3` added four standard SRFIs that replace earlier hand-rolled
 helpers across the codebase:
@@ -255,9 +255,13 @@ helpers across the codebase:
 - **SRFI 152 (`string-join`)**: replaces the duplicated `join-with` helpers in
   `domain/modes.scm` and `content/campaign.scm`.
 
-The pin is now `shslisp 0.3.0`, which adds SRFI 158/190 (the coroutine
-search of chapter 8) and 226 on top of the four above; the judgment
-table grew the same row.
+`shslisp 0.3.0` added SRFI 158/190 (the coroutine search of chapter 8) and
+226; `0.3.2` added `(srfi 241)`. The pin is now `shslisp 0.3.3`, which adds the
+guardrail pieces: **145** (`assume` — the assertion that compiles out unless
+`SHS_DEBUG` is set; preloaded by the DSL profile), **194 + 252** (random data
+generators and property testing — `tests/scm/property-tests.scm` runs four
+properties over generated inputs), and the opt-in `variant-match`
+exhaustiveness lint (`SHS_LINT`, chapter 27).
 
 ## 12.8 The judgment calls, in one table
 
@@ -274,6 +278,8 @@ table grew the same row.
 | 158 + 190 | A coroutine generator for the budgeted search — resumable per frame, never a stall |
 | 197 | `chain` for one-shot left-to-right pipelines — never an inner loop |
 | 241 | `match` for tables read by constant patterns; remember `,_` |
+| 145 | `assume` for an invariant that must hold in debug and cost nothing in release |
+| 194 + 252 | `test-property` over generated inputs — a rule on a hundred cases, in `property-tests.scm` |
 
 The meta-lesson: **each SRFI is used where it is the shortest honest
 spelling, and nowhere else.** A utility imported but unused is a dependency

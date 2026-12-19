@@ -14,6 +14,7 @@ SCHEME = ROOT / "scheme"
 
 def _make_domain_env():
     env = make_env(search_paths=[SCHEME])
+    load_lisp(env, SCHEME / "core" / "contract.scm")
     load_lisp(env, SCHEME / "domain" / "geometry.scm")
     load_lisp(env, SCHEME / "domain" / "board.scm")
     load_lisp(env, SCHEME / "domain" / "bag.scm")

@@ -363,3 +363,8 @@ exercise is usually that the code already has the answer.
    full-board repaint the top of the list is `px`/`py` and the cell loops —
    which is exactly the hot path chapter 13 is about.
 
+## 27 — Contracts
+
+1. `bag-peek` (`domain/bag.scm`) becomes `(define/contract (bag-peek bag n) (requires (and (exact-integer? n) (>= n 0))) (ensures r (<= (length r) n)) (take (car bag) n))` — remember the library needs `(include "../core/contract/macro.scm")` and `(tetris contract)` in its imports. The `ensures` costs one `length` of a list that is at most 7 long: nothing next to the `take` it wraps, and it now *says* what the type cannot.
+2. On this machine the 900-frame seeded sprint with the AI takes ~30.9 s with the contracts on and ~30.9 s with them off — the run is paced by `tick!` at 60 fps, and the four contracted functions sit on the boundary (one `board-place` per lock, one `pressure` per director tick, the probe and the score in the search's own budget). If a difference ever shows up, drop the `every` cell walk in `placement-score` first: it is the one clause with a lambda per cell.
+3. The property test is a loop: for each seed, build a board and heights, then for each name, rotation and column assert `(equal? (landing-row/from-heights* shape x y hts rows) (landing-row-at state x rot))` (or that both refuse). The contract checks *one call*'s precondition and postcondition; the property checks the *agreement of two implementations* over many boards — it is the poor man's proof that the fast heights form and the slow scan are the same function, which is exactly what a contract cannot say. (`tests/scm/property-tests.scm` is exactly this property, wired as `test_scheme.py::test_property_checks`.)

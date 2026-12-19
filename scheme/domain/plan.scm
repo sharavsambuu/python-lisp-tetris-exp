@@ -20,7 +20,7 @@
 (define-library (tetris plan)
   (import (scheme base)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
-          (tetris geometry))
+          (tetris contract) (tetris geometry))
   (export weights
           w-cleared
           w-holes
@@ -39,6 +39,9 @@
           new-holes-count
           completed-row-count
           placement-score)
+
+  ;; The `define/contract` macro, in this library's own scope.
+  (include "../core/contract/macro.scm")
 
   (begin
     ;; Weights: (cleared holes bumpiness wells attack [roof]). `cleared` is
@@ -206,7 +209,18 @@
     ;; Higher is better. One allocation per call (the raised profile);
     ;; the roof term prices the tallest column when the weights carry a
     ;; sixth dial.
-    (define (placement-score weights heights cells x ly rows)
+    ;;
+    ;; Contracted: the piece's cells must sit on the profile's columns, and
+    ;; the answer is a number — the search compares scores directly.
+    (define/contract (placement-score weights heights cells x ly rows)
+      (requires (and (exact-integer? x) (>= x 0) (< x (vector-length heights)))
+                (and (exact-integer? ly))
+                (and (exact-integer? rows) (> rows 0))
+                (every (lambda (cell)
+                         (and (>= (+ x (car cell)) 0)
+                              (< (+ x (car cell)) (vector-length heights))))
+                       cells))
+      (ensures r (number? r))
       (let* ((raised (raised-profile heights cells x ly rows))
              (cleared (min-of raised))
              (holes (new-holes-count heights cells x ly rows))

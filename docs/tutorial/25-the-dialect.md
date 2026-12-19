@@ -48,6 +48,9 @@ conductor files do not need to.
 | 190 | `define-coroutine-generator` — the AI search's stepper | `(import (srfi 190))` |
 | 197 | `chain` — one-shot coordinate pipelines (`centered-x`) | preloaded in the interaction env |
 | 241 | `match` — the keymap, the award tables, `scoring-policy-for` | preloaded in the interaction env |
+| 145 | `assume` — the assumption that compiles out unless `SHS_DEBUG` is set | preloaded by the DSL profile (`debug` feature) |
+| 194 | `make-random-integer-generator`, `with-random-source` — the property suite's inputs | `(import (srfi 194))` (tests only) |
+| 252 | `test-property` — a rule over a hundred generated inputs | `(import (srfi 252))` (tests only) |
 
 The two *preloaded* ones are still standard SRFIs — a library that used
 them would write `(import (srfi 241))`; the top level gets them for free
@@ -90,7 +93,7 @@ In Guile it is the same shape with `(srfi 9)` records and `(ice-9 match)`.
 
 ## 25.4 Interpreter quirks to know before you port
 
-These are real differences between shslisp 0.3.2 and a strict R7RS — each
+These are real differences between shslisp 0.3.3 and a strict R7RS — each
 one is recorded in `docs/decisions/` because the game ran into it:
 
 | Quirk | What happens | Record |

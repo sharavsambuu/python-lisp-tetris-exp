@@ -12,7 +12,8 @@
 
 (define-library (tetris board)
   (import (scheme base)
-          (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each)) (tetris geometry))
+          (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
+          (tetris contract) (tetris geometry))
   (export make-board
           board-ref
           cell-free?
@@ -25,6 +26,10 @@
           column-heights
           board-cells
           board-empty?)
+
+  ;; The `define/contract` macro, in this library's own scope (a macro
+  ;; defined in another library cannot expand here).
+  (include "../core/contract/macro.scm")
 
   (begin
     (define (empty-row) (make-vector matrix-width #f))
@@ -58,7 +63,19 @@
 
     ;; The settled board with one piece merged in. Pure: rows are copied, the
     ;; input board is untouched.
-    (define (board-place board name cells)
+    ;;
+    ;; Contracted: the name is a piece (or the garbage mark `'g`), every
+    ;; cell's column is inside the well — the two ways this function
+    ;; could otherwise write outside a row — and the answer is always a
+    ;; fresh board (never the input).
+    (define/contract (board-place board name cells)
+      (requires (memq name (cons 'g piece-names))
+                (every (lambda (cell)
+                         (and (exact-integer? (car cell))
+                              (>= (car cell) 0)
+                              (< (car cell) matrix-width)))
+                       cells))
+      (ensures r (not (eq? r board)))
       (let ((fresh (board-copy board)))
         (for-each
          (lambda (cell)

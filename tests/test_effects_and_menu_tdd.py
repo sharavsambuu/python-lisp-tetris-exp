@@ -28,7 +28,7 @@ def _make_view_env():
     reg("sfx!", lambda *args: None)
 
     for rel in [
-        "core/rop.scm",
+        "core/rop.scm", "core/contract.scm",
         "domain/geometry.scm",
         "domain/board.scm",
         "domain/bag.scm",

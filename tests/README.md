@@ -12,6 +12,7 @@ tests/
 │   ├── testkit.scm             the assertion kit: collect failures, report, raise
 │   ├── fake-host.scm           the host, as data: the primitives in Scheme
 │   ├── domain-tests.scm        the pure domain, headless
+│   ├── property-tests.scm      the properties, over generated inputs (SRFI 194 + 252)
 │   ├── self-play-tests.scm     whole matches through the pure planner (no host)
 │   ├── gameplay-tests.scm      whole matches through the real conductor loop
 │   ├── ui-tests.scm            screens asserted against the draw-call log
@@ -58,10 +59,11 @@ nothing releases it — a physical keyboard sends KEYUP. The flood of stale
 | suite | runs against | asserts on | failure style |
 |---|---|---|---|
 | `domain-tests.scm` | nothing — pure calls | values and invariants | raises on first failure |
+| `property-tests.scm` | a seeded random source — SRFI 194 generators | four properties × 100 runs (SRFI 252 / 64) | runner fail count raises |
 | `self-play-tests.scm` | nothing — the planner drives both sides | duel outcomes, style totals | raises on first failure |
 | `gameplay-tests.scm` | the real conductor loop + fake host | match state, phases, sfx log | kit: collected, reported |
 | `ui-tests.scm` | screens + fake host | which texts painted where, fit in the window | kit: collected, reported |
-| `shell-tests.scm` | the shell + fake host | `*screen*` and the phase after every key | kit: collected, reported |
+| `shell-tests.scm` | the shell + fake host | `*current-screen*` and the phase after every key | kit: collected, reported |
 
 `testkit.scm` is the shared kit, backed by `(srfi 64)` (`test-begin`,
 `test-assert`, `test-end`): `tk-check`/`tk-assert` (sugared per suite —
@@ -166,6 +168,8 @@ two disagree, one of the hosts is lying, and the suite tells you which.
 # Which suite for a new test?
 
 - A pure function, invariant, or refusal → `domain-tests.scm`.
+- A rule that should hold on *every* input (a property) → `property-tests.scm`;
+  it is fast, seeded, and replays on a red run.
 - A whole-match simulation with no host at all (self-play under seeds, a
   persona's style measured over many locks) → `self-play-tests.scm`; it is
   marked `slow`, because one duel is ~35M interpreter steps.

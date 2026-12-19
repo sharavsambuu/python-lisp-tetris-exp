@@ -173,6 +173,10 @@ well) and the canonical words for values (`row`, `piece`, `landing-row`,
   - **SRFI 241** — `match` with string and integer constant patterns reads
     the keymap and the award table as the tables they are (note the `,_`
     wildcard: bare symbols are constants in this SRFI).
+  - **SRFI 145** — `assume`, the assertion that compiles out unless
+    `SHS_DEBUG` is set; preloaded by the DSL profile.
+  - **SRFI 194 + 252** — the property suite: random data generators and
+    `test-property` over a hundred generated inputs per rule.
 - **Host seam tooling (`shslisp 0.3.0`).** `host.pygame_host:install` plugs
   into `python -m shslisp --plugin host.pygame_host:install` for headless
   REPLs and scripts; `main()` prints multi-frame Scheme tracebacks via
@@ -197,6 +201,21 @@ well) and the canonical words for values (`row`, `piece`, `landing-row`,
   `(paced n)` fact. The director may bend the curve; it may never leave the
   player's hands. `--director` (or `d` in a match) turns it on; seeded
   headless runs pace it against the same disturbances with and without it.
+- **Contracts (the guardrail).** `(tetris contract)` is a `requires` /
+  `ensures` macro for the pure core — `define/contract` on `board-place`,
+  `pressure`, `placement-score` and the landing probe — with a
+  `contracts-enabled?` switch the suites keep on and a measured run can turn
+  off. A violation raises a named condition carrying the function, the
+  clause, the expression and the values (the Rattle idea's dynamic half;
+  [`docs/decisions/010-contracts.md`](docs/decisions/010-contracts.md),
+  [`docs/tutorial/27-contracts.md`](docs/tutorial/27-contracts.md)).
+- **The other two rungs (`shslisp 0.3.3`).** The opt-in `variant-match`
+  exhaustiveness lint (`SHS_LINT=1` warns, `SHS_LINT=strict` raises for a
+  partial match with no `else`), and the property suite
+  (`tests/scm/property-tests.scm`) — four rules over a hundred generated
+  inputs each with SRFI 194 + 252, on a seeded source. SRFI 145 `assume` is
+  preloaded by the DSL profile for the invariants a contract is too heavy
+  for.
 
 # Tests
 
@@ -205,10 +224,11 @@ python -m pytest tests/ -m "not slow" -q   # the fast loop
 python -m pytest tests/ -q                 # everything, slow suites included
 ```
 
-The tests are Scheme: `tests/scm/` holds the suites (the pure domain, whole
-matches played by the planner against itself with no host at all, whole
-match playthroughs against a fake host implemented in Scheme, screen behavior
-asserted against a draw-call log, the shell's whole transition table), and
+The tests are Scheme: `tests/scm/` holds the suites (the pure domain, the
+property suite over generated inputs, whole matches played by the planner
+against itself with no host at all, whole match playthroughs against a fake
+host implemented in Scheme, screen behavior asserted against a draw-call log,
+the shell's whole transition table), and
 `tests/scm/run-all.scm` orchestrates them all under one interpreter. Python
 is the bootstrap — it boots the DSL, sizes the step budget, and keeps a thin
 real-SDL layer (subprocess smoke runs, one pixel test). The full story,

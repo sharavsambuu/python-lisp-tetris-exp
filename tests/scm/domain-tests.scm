@@ -14,6 +14,8 @@
 ;;; fast loop.
 
 (load "core/rop")
+(load "core/contract")
+(load "core/contract/macro")
 
 (load "domain/geometry")
 (load "domain/board")
@@ -41,7 +43,7 @@
         (srfi 26)
         (srfi 88)
         (srfi 158)
-        (tetris result)
+        (tetris result) (tetris contract)
         (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris plan)
         (tetris telemetry) (tetris director)
         (tetris game)
@@ -1175,5 +1177,93 @@
   (check (board-ref (game-board s) 0 19) #f)
   (assert "zen plants the piece on the cleared well" (game-active-piece s))
   (check (playing? s) #t))
+
+
+;; --------------------------------------------------------------------- ;;
+;;  contracts — the guardrail, and its switch                            ;;
+;; --------------------------------------------------------------------- ;;
+
+;; The macro is loaded at top level above; the library-side contracts ride on
+;; board-place, pressure, placement-score and landing-row/from-heights (the
+;; calls throughout this suite already exercise the passing half).
+
+;; Run `thunk`; answer (name clause) when it raises a contract violation, #f
+;; when it returns or raises something else.
+(define (contract-failure thunk)
+  (guard (e ((and (pair? e)
+                  (string? (car e))
+                  (string=? (car e) "contract violated"))
+             (list (cadr e) (caddr e)))
+            (#t #f))
+    (thunk)
+    #f))
+
+;; A requires violation names the function and the clause — the blame.
+(check (contract-failure
+        (lambda () (board-place (make-board) 'i (list (cons 99 0)))))
+       '(board-place requires))
+(check (contract-failure
+        (lambda () (board-place (make-board) 'x (list (cons 0 0)))))
+       '(board-place requires))
+(check (contract-failure
+        (lambda () (landing-row/from-heights (piece-cells 'o 0) 99 0
+                                             (make-vector matrix-width 0))))
+       '(landing-row/from-heights* requires))
+(check (contract-failure
+        (lambda () (placement-score (weights 1 1 1 1 1)
+                                    (make-vector matrix-width 0)
+                                    (piece-cells 'o 0) 9 0 20)))
+       '(placement-score requires))
+
+;; The contracted probe still answers the same rows (the contract is a
+;; check, not a change of behaviour).
+(check (landing-row/from-heights (piece-cells 'o 0) 4 0 (make-vector matrix-width 0)
+                                 rows: 20)
+       18)
+(check (pressure (new-game)) 0)
+
+;; The form itself: a passing contract, a failing ensures, empty clauses.
+(define/contract (contracted-double x)
+  (requires (exact-integer? x))
+  (ensures r (= r (* 2 x)))
+  (* 2 x))
+
+(define/contract (broken-post x)
+  (requires (exact-integer? x))
+  (ensures r (>= r 0))
+  (- x 100))
+
+(define/contract (only-requires x)
+  (requires (number? x))
+  (ensures r)
+  (* x 2))
+
+(define/contract (only-ensures x)
+  (requires)
+  (ensures r (= r (* 3 x)))
+  (* 3 x))
+
+(check (contracted-double 21) 42)
+(check (contract-failure (lambda () (contracted-double "x")))
+       '(contracted-double requires))
+(check (contract-failure (lambda () (broken-post 1)))
+       '(broken-post ensures))
+(check (only-requires 5) 10)
+(check (only-ensures 5) 15)
+
+;; The switch: `contracts-enabled?` off skips every check — the suite's own
+;; contracts and a library's alike (the way Rattle's `--unproved` build does).
+(assert "the switch turns a contract off"
+        (parameterize ((contracts-enabled? #f))
+          (= (broken-post 1) -99)))
+(assert "the switch turns a library contract off too"
+        (parameterize ((contracts-enabled? #f))
+          (let ((b (board-place (make-board) 'x (list (cons 0 0)))))
+            (eq? (board-ref b 0 0) 'x))))
+(assert "a parameterize of the switch is scoped"
+        (begin
+          (parameterize ((contracts-enabled? #f)) #t)
+          (equal? (contract-failure (lambda () (broken-post 1)))
+                  '(broken-post ensures))))
 
 (tk-report! "domain")

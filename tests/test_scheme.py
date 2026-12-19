@@ -56,6 +56,18 @@ def test_pure_domain():
     _load("domain-tests.scm", extra_paths=[TESTS])
 
 
+def test_property_checks():
+    """The properties: SRFI 252 `test-property` over SRFI 194 generators.
+
+    A property runs on a hundred generated inputs (a seeded source, so a red
+    run replays) and the SRFI 64 runner counts the verdicts: the heights form
+    of the landing probe agrees with the scan form, a command never mutates
+    the value it was handed, the bag deals a permutation every seven draws,
+    and the pressure probe stays in its documented range.
+    """
+    _load("property-tests.scm", extra_paths=[TESTS])
+
+
 @pytest.mark.slow
 def test_self_play_matches():
     """Whole matches through the pure planner: no conductor, no host.

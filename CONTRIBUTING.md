@@ -56,6 +56,11 @@ These are not style preferences — tests enforce most of them:
   programmer errors and for the player's options (`(raise (list "unknown mode"
   …))`).
 - **Every `!` is a side effect.** No hidden mutation.
+- **Contracts at the boundary.** The pure core's load-bearing functions carry
+  `requires` / `ensures` (`(tetris contract)` + the `define/contract` snippet
+  in `core/contract/macro.scm`). A violation is a named condition — a bug
+  report; the suites run with `contracts-enabled?` on, a measured run may
+  `parameterize` it off.
 - **Tests are the spec.** A behaviour worth keeping gets a test in
   `tests/scm/` (Scheme, via the fake host) or `tests/` (Python, via the real
   host); the tutorial's code blocks are parsed by

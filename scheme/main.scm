@@ -7,6 +7,7 @@
 ;;; window's primitives, and will not touch the game again.
 
 (load "core/rop")
+(load "core/contract")
 
 (load "domain/geometry")
 (load "domain/board")

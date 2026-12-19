@@ -4,7 +4,7 @@
 28 (`format`), 64 (the test kit), 88 (keywords), 89 (`define*`), 125
 (locale hash table), 152 (`string-join`, `string-prefix?`), 158 + 190
 (generators/coroutines — the AI search), 197 (`chain` in one-shot
-pipelines only), 241 (`match`).
+pipelines only), 241 (`match`). **Added in Wave 9:** 145 (`assume`, available to the game's top-level code through the DSL profile), 194 + 252 (the property suite, `tests/scm/property-tests.scm`).
 
 **Not used, on purpose.**
 - **SRFI 160 homogeneous vectors** — the domain's profiles are 10-element

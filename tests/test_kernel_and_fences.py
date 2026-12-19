@@ -42,7 +42,7 @@ def _board_with_well(well_col=4, height=4):
 
 def _scheme_plan_env():
     env = make_env(search_paths=[SCHEME])
-    for rel in ("domain/geometry.scm", "domain/board.scm", "domain/plan.scm"):
+    for rel in ("core/contract.scm", "domain/geometry.scm", "domain/board.scm", "domain/plan.scm"):
         load_lisp(env, SCHEME / rel)
     run("(import (tetris plan) (tetris geometry))", env=env)
     return env
@@ -213,7 +213,7 @@ def _scheme_board_literal(grid):
 def _scheme_rules_env(include_ai=False):
     env = make_env(search_paths=[SCHEME])
     for rel in (
-        "core/rop.scm",
+        "core/rop.scm", "core/contract.scm",
         "domain/geometry.scm",
         "domain/board.scm",
         "domain/bag.scm",

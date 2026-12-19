@@ -11,6 +11,7 @@
 ;;; them held.
 
 (load "core/rop")
+(load "core/contract")
 
 (load "domain/geometry")
 (load "domain/board")

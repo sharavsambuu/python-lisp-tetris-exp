@@ -11,7 +11,7 @@ SCHEME = ROOT / "scheme"
 def _make_wave7_env():
     env = make_env(search_paths=[SCHEME])
     for rel in [
-        "core/rop.scm",
+        "core/rop.scm", "core/contract.scm",
         "domain/geometry.scm",
         "domain/board.scm",
         "domain/bag.scm",

@@ -23,7 +23,7 @@ def _make_arcade_env():
     env.define("read-profile", Primitive("read-profile", lambda: "{}"))
 
     for rel in [
-        "core/rop.scm",
+        "core/rop.scm", "core/contract.scm",
         "domain/geometry.scm",
         "domain/board.scm",
         "domain/bag.scm",

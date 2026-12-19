@@ -32,6 +32,7 @@
           (srfi 26)
           (srfi 89)
           (tetris result)
+          (tetris contract)
           (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris game)
           (tetris commands) (tetris kicks) (tetris scoring) (tetris gravity))
   (export apply-command
@@ -49,7 +50,9 @@
 
   ;; The body, split by concern: textual inclusion keeps one scope and one
   ;; namespace (the refusal variant, the arrows, the landing probes).
-  (include "pipeline/gates.scm"
+  ;; The `define/contract` macro, in this library's own scope, first.
+  (include "../core/contract/macro.scm"
+           "pipeline/gates.scm"
            "pipeline/probes.scm"
            "pipeline/arrows.scm"
            "pipeline/garbage.scm"

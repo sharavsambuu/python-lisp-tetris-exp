@@ -11,6 +11,7 @@ SCHEME = ROOT / "scheme"
 def test_t61_roster_enables_roof_penalty_and_faster_clocks():
     env = make_env(search_paths=[SCHEME])
     for rel in [
+        "core/contract.scm",
         "domain/geometry.scm",
         "domain/plan.scm",
         "content/roster.scm",
@@ -47,7 +48,7 @@ def test_t62_arcade_ai_uses_lookahead_and_evaluates_hold_without_crash():
     env.define("read-profile", Primitive("read-profile", lambda: "{}"))
 
     for rel in [
-        "core/rop.scm",
+        "core/rop.scm", "core/contract.scm",
         "domain/geometry.scm",
         "domain/board.scm",
         "domain/bag.scm",
@@ -88,7 +89,7 @@ def test_t63_python_host_ai_kernel_returns_valid_plan():
 
     env = make_env(search_paths=[SCHEME])
     for rel in [
-        "core/rop.scm",
+        "core/rop.scm", "core/contract.scm",
         "domain/geometry.scm",
         "domain/board.scm",
         "domain/bag.scm",

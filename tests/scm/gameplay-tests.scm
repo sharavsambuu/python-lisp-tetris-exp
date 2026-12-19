@@ -9,6 +9,7 @@
 ;;; after a game over.
 
 (load "core/rop")
+(load "core/contract")
 
 (load "domain/geometry")
 (load "domain/board")

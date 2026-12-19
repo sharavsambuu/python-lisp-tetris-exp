@@ -21,6 +21,7 @@
 ;;; at the title with only a console message.
 
 (load "core/rop")
+(load "core/contract")
 
 (load "domain/geometry")
 (load "domain/board")

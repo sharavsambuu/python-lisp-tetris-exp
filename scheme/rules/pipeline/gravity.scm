@@ -162,7 +162,19 @@
     ;; `rows:` names the well's height (default `matrix-height`): the one
     ;; keyword this probe takes, so a caller reads `rows: 20` as the
     ;; board it is describing rather than a fifth bare number.
-    (define* (landing-row/from-heights shape x y heights (rows: rows matrix-height))
+    ;; The contracted core of the probe. `x` is the piece's box origin, so a
+    ;; cell's column is `x + dx` (a vertical I at the left wall sits at
+    ;; x = -2 with its cells in column 0) — the contract names the
+    ;; columns, not the origin. The answer is a row below `rows`, or #f.
+    (define/contract (landing-row/from-heights* shape x y heights rows)
+      (requires (and (exact-integer? x))
+                (exact-integer? y)
+                (and (exact-integer? rows) (> rows 0))
+                (every (lambda (cell)
+                         (and (>= (+ x (car cell)) 0)
+                              (< (+ x (car cell)) (vector-length heights))))
+                       shape))
+      (ensures r (or (not r) (and (exact-integer? r) (< r rows))))
       (let loop ((cells shape) (best #f))
         (if (null? cells)
             (if (and best (>= best y)) best #f)
@@ -172,6 +184,11 @@
                             (cdr cell))))
               (loop (cdr cells)
                     (if (or (eq? best #f) (< cand best)) cand best))))))
+
+    ;; The keyword door: `rows:` names the well's height (default the
+    ;; matrix's), so a caller reads `rows: 20` as the board it is describing.
+    (define* (landing-row/from-heights shape x y heights (rows: rows matrix-height))
+      (landing-row/from-heights* shape x y heights rows))
 
     (define (landing-row-for/from-heights state heights x rot)
       (let ((piece (game-active-piece state)))

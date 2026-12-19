@@ -8,6 +8,7 @@
 ;;; a bug, wherever the layout table moves next.
 
 (load "core/rop")
+(load "core/contract")
 
 (load "domain/geometry")
 (load "domain/board")

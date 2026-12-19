@@ -8,7 +8,7 @@ one the game actually relies on.
 
 ## How the series teaches
 
-The chapters form one arc, in nine parts. Each chapter opens with
+The chapters form one arc, in ten parts. Each chapter opens with
 **where you are** and **what you will be able to do**, and closes with a
 **checkpoint** — a one-line self-test. Read them in order the first time;
 after that, each stands alone as a reference.
@@ -24,7 +24,7 @@ smaller game in this style, and every technique will be something you have
 
 ## Reading paths
 
-The series is 26 chapters; nobody has to read all of it in one sitting.
+The series is 27 chapters; nobody has to read all of it in one sitting.
 Pick the route that matches the time you have.
 
 | Time | Read | You get |
@@ -112,6 +112,12 @@ hints, not a second copy of the book; try the exercise first.
 
 [**answers.md**](answers.md) — short answers and hints for every chapter's exercises.
 
+### Part X — Guardrails (contracts)
+
+| # | Chapter | You learn |
+|---|---------|-----------|
+| 27 | [Contracts: the guardrail](27-contracts.md) | `requires` / `ensures` on a function, blame-carrying violations, the switch that turns checks off, the opt-in `variant-match` lint, the property suite, and what a contract is not (a proof) |
+
 ## What the root README flexes → where the series teaches it
 
 | The flex | The chapters |
@@ -133,6 +139,8 @@ hints, not a second copy of the book; try the exercise first.
 | **SRFI 158 + 190** (generators/coroutines — the budgeted search) | [12](12-the-srfis.md) (§12.7), [8](08-the-planner.md) |
 | **SRFI 197** (`chain` shapes the pixel pipelines) | [12](12-the-srfis.md) (§12.5), [7](07-the-edge.md), [13](13-hot-paths.md) (§13.2 — where it does *not* belong) |
 | **SRFI 241** (`match` reads the keymap and award tables) | [12](12-the-srfis.md) (§12.6), [2](02-closed-vocabularies.md) |
+| **Contracts** (`requires` / `ensures`, the switch, the lint, the property suite) | [27](27-contracts.md) |
+| **SRFI 145 / 194 / 252** (`assume`, generators, property testing) | [12](12-the-srfis.md) (§12.7), [27](27-contracts.md) |
 
 ## Running the game while you read
 

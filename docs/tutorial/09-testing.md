@@ -239,12 +239,13 @@ until top-out — no steering, a fat clock, gravity fills the well).
 
 ## 9.6 Choosing the level
 
-With six suites in the drawer, the question is which one a new test
+With these suites in the drawer, the question is which one a new test
 belongs in. The answer is the *free-play-level* of the claim:
 
 | The claim is about… | The suite | Asserts against |
 |---|---|---|
 | a pure function, invariant, or refusal | `domain-tests.scm` | values, directly |
+| a rule over many generated inputs (a property) | `property-tests.scm` | 100 seeded runs, SRFI 252 / 64 |
 | a whole-match simulation with no host (self-play, a style sweep) | `self-play-tests.scm` | duel outcomes, totals |
 | behavior a player would feel (DAS rhythm, a scoring chain, a won ladder) | `gameplay-tests.scm` | match state, phases, the sfx log |
 | what a screen paints and whether it fits | `ui-tests.scm` | the draw-call log |

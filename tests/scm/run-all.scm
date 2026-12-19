@@ -38,6 +38,7 @@
     #t))
 
 (ra-run! "domain"   "domain-tests.scm")
+(ra-run! "property" "property-tests.scm")
 (ra-run! "self-play" "self-play-tests.scm")
 (ra-run! "gameplay" "gameplay-tests.scm")
 (ra-run! "ui"       "ui-tests.scm")

@@ -5,6 +5,7 @@
 ;;; loads it: it boots a match and crafts a completely full board, so the
 ;;; painter's worst case is one run() away.
 (load "core/rop")
+(load "core/contract")
 (load "domain/geometry")
 (load "domain/board")
 (load "domain/bag")

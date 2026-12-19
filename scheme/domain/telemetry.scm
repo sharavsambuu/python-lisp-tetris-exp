@@ -13,12 +13,16 @@
 
 (define-library (tetris telemetry)
   (import (scheme base)
+          (tetris contract)
           (tetris geometry) (tetris board) (tetris game))
   (export stack-mean
           stack-peak
           stack-wells
           pressure
           in-band?)
+
+  ;; The `define/contract` macro, in this library's own scope.
+  (include "../core/contract/macro.scm")
 
   (begin
     (define (game-heights game) (column-heights (game-board game)))
@@ -67,7 +71,12 @@
 
     ;; The regulated number: 2/3 the mean, 1/3 the peak, over the well's
     ;; height. 0 = empty, 1 = full. One heights read for both terms.
-    (define (pressure game)
+    ;;
+    ;; Contracted: the documented range is the postcondition — the
+    ;; director's arithmetic and the tests both assume 0 .. 1.
+    (define/contract (pressure game)
+      (requires)
+      (ensures r (and (<= 0 r) (<= r 1)))
       (let ((heights (game-heights game)))
         (/ (+ (* 2 (mean-of heights)) (peak-of heights))
            (* 3 matrix-height))))

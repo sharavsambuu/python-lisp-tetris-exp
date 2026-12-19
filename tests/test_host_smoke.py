@@ -216,7 +216,7 @@ def test_step_budget_is_a_per_frame_ceiling(tmp_path):
     try:
         host = ph.PygameHost(headless=True, profile_path=str(tmp_path / "profile.json"))
         env = ph.make_game_env(host)
-        for mod in ["core/rop", "domain/geometry", "domain/board", "domain/bag",
+        for mod in ["core/rop", "core/contract", "domain/geometry", "domain/board", "domain/bag",
                     "domain/modes", "domain/game", "domain/plan",
                     "domain/telemetry", "domain/director",
                     "rules/commands", "rules/kicks", "rules/scoring",
@@ -324,7 +324,7 @@ def test_painter_paints():
 
     install_primitives(env, install, source="test_painter_paints")
 
-    for mod in ["core/rop", "domain/geometry", "domain/board", "domain/bag",
+    for mod in ["core/rop", "core/contract", "domain/geometry", "domain/board", "domain/bag",
                 "domain/modes", "domain/game", "domain/plan",
                 "domain/telemetry", "domain/director",
                 "rules/commands", "rules/kicks", "rules/scoring",

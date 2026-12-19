@@ -214,28 +214,27 @@ is a question every per-frame system must answer exactly once.
 ## 13.5 The pattern that was already right: cache keyed by identity
 
 The planner never fell into any of these traps, and it is worth reading why.
-`best-placement` scores up to 40 placements a frame, and each score needs
+`best-placement` scores up to 40 placements per piece, and each score needs
 the settled board's column heights and the active piece's four rotation
 shapes. Computing those per frame would be the textbook trap. Instead, the
 planner keys its cache on the *identity of the epoch*:
 
 ```scheme
-(define (best-placement st ws)
-  (let ((key (piece-key st)))
-    (when (not (equal? key *search-key*))
-      (set! *search-next-placement* 0)
-      (set! *search-bx* 3)
-      (set! *search-brot* 0)
-      (set! *search-best* -1000000000)
-      ;; The settled board and the shapes are fixed for this piece's
-      ;; whole life — read them once, not four times a frame.
-      (set! *search-hts* (column-heights (game-board st)))
-      (set! *search-rows* matrix-height)
-      (set! *search-shapes*
-            (map (lambda (rot) (piece-cells (piece-kind (game-active-piece st)) rot))
-                 (list 0 1 2 3)))
-      (set! *search-key* key))
-    ...))
+;; A fresh piece (or a board moved under it): the search opens again.
+;; The settled columns, the shapes, the score vector — read or built
+;; once, not forty times a frame.
+(define (begin-search! game piece-key)
+  (clear-search!)
+  (set! *search-next-placement* 0)
+  (set! *search-scores* (make-vector *placements-per-piece* #f))
+  (set! *search-lys* (make-vector *placements-per-piece* #f))
+  ...
+  (set! *search-hts* (column-heights (game-board game)))
+  (set! *search-shapes*
+        (map (lambda (rotation) (piece-cells (piece-kind (game-active-piece game)) rotation))
+             (list 0 1 2 3)))
+  (set! *search-board* (game-board game))
+  (set! *search-key* piece-key))
 ```
 
 The key is `(lock-count, piece-name)` — and it can be trusted because the
@@ -248,8 +247,8 @@ the general form:
 > identity of the epoch, which immutable data gives you for free.**
 
 Notice also the search itself is *incremental*: `*search-next-placement*` and
-`*search-best*` survive across frames, so the 40 placements are amortized
-over the piece's life under a per-frame scoring budget (`*best-per-frame*`).
+the score vector survive across frames, so the 40 placements are amortized
+over the piece's life under a per-frame scoring budget (`*placements-per-frame*`).
 The planner treats the frame budget as a resource to spend, not a deadline
 to fear — the same instinct as chapter 8's frame-budgeted search.
 

@@ -253,3 +253,12 @@ Said plainly, because a demo that hides its ceiling is a sales pitch:
   hygienic macros. The [`docs/tutorial/`](docs/tutorial/README.md)
   series exists to get a contributor over that wall; without it, the
   bus factor on this code is small.
+
+# Reading it
+
+New here? [`CONTRIBUTING.md`](CONTRIBUTING.md) is the map: the reading order,
+the rules the code keeps, and the checklist for a change. The tutorial's
+[reading paths](docs/tutorial/README.md) pick a route by the time you have;
+[`docs/tutorial/25-the-dialect.md`](docs/tutorial/25-the-dialect.md) says what
+is R7RS, what is an SRFI, and what is shslisp's own; the exercises are
+answered in [`docs/tutorial/answers.md`](docs/tutorial/answers.md).

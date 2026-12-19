@@ -102,7 +102,7 @@ bounded. The conductor's search (chapter 8) does not score forty
 placements in one frame; it scores a budget and defers the rest:
 
 ```scheme
-(define *best-per-frame* 6)  ;; placements scored per call
+(define *placements-per-frame* 6)  ;; placements scored per call
 ```
 
 A persona's `speed` is exactly this number wearing a name. Twelve

@@ -101,39 +101,69 @@ a designer can publish a "dumber" set without touching the arithmetic.
 
 ## 8.2 The search, budgeted by design
 
-`best-placement` (in the conductor) walks 40 placements — 4 rotations × 10
-columns — but scores at most `*best-per-frame*` (6) per call, remembering
-where it stopped:
+`best-placement` (in `conductor/ai/search.scm`) walks 40 placements — 4
+rotations × 10 columns — but the search is a **stepper**: each call
+scores a few placements (`*placements-per-frame*`, 6) and answers
+`'pending` until the plan is ready, remembering where it stopped:
 
 ```scheme
-(define *best-per-frame* 6)  ;; placements scored per call
+(define *placements-per-frame* 6)  ;; placements scored per call
 
-(define (best-placement st ws)
-  (let ((key (piece-key st)))
-    (when (not (equal? key *search-key*))
-      (set! *search-next-placement* 0)
-      (set! *search-bx* 3)
-      (set! *search-brot* 0)
-      (set! *search-best* -1000000000)
-      ;; The settled board and the shapes are fixed for this piece's
-      ;; whole life — read them once, not four times a frame.
-      (set! *search-hts* (column-heights (game-board st)))
-      (set! *search-shapes*
-            (map (lambda (rot) (piece-cells (piece-kind (game-active-piece st)) rot))
-                 (list 0 1 2 3)))
-      (set! *search-key* key))
-    (let loop ((scored 0) (i *search-next-placement*))
+(define (best-placement game weights budget locks)
+  (if (not (game-active-piece game))
+      #f
+      (let ((piece-key (list locks (piece-kind (game-active-piece game)))))
+        (when (or (not (equal? piece-key *search-key*))
+                  (not (eq? (game-board game) *search-board*))
+                  (not *search-coro*))
+          (begin-search! game piece-key)
+          (set! *search-coro* (make-search-coro game weights budget)))
+        (if (search-done?)
+            (choose-plan!)
+            (let ((value (*search-coro*)))
+              (if (eof-object? value) (choose-plan!) value))))))
+```
+
+The stepper is a coroutine generator (SRFI 190): `score-placements!` scores
+until its budget is spent, `choose-top-candidates!` picks the top few, and
+`score-lookahead!` prices their futures. Each `(yield 'pending)` is a frame
+that ends with the partial answer kept in the search's own variables —
+the search is a *resumable computation across frames*, with its progress in
+variables instead of a continuation. A piece takes a handful of frames to
+plan, which is free: the piece is falling anyway.
+
+The candidate the loop scores is a pure probe from the pipeline —
+`landing-row/from-heights`, the same arithmetic the ghost reads (and the
+kernel's `_landing_row_hts`):
+
+```scheme
+;; Where the piece would land, read off the settled column heights.
+;; #f when the placement does not fit where the piece stands.
+(define* (landing-row/from-heights shape x y heights (rows: rows matrix-height))
+  (let loop ((cells shape) (best #f))
+    (if (null? cells)
+        (if (and best (>= best y)) best #f)
+        (let* ((cell (car cells))
+               (cand (- (- rows (vector-ref heights (+ x (car cell)))) 1 (cdr cell))))
+          (loop (cdr cells)
+                (if (or (eq? best #f) (< cand best)) cand best))))))
+```
+
+Notice the two answers it can give: a row, or `#f`. The `#f` is not an error —
+it is how the planner *skips* a placement cheaply. In `score-placements!`'s
+loop a refused placement "costs only the crossing" — it does not spend the
+frame's score budget — so a wall-adjacent piece does not burn its planning
+frames on positions that do not exist.
 
 ## 8.3 The piece key: invalidating the plan
 
 ```scheme
-(define (piece-key st)
-  ;; The identity of the piece a plan belongs to: the lock count *and*
-  ;; the kind. A count alone is not enough: a hold swaps the active
-  ;; piece without locking one, so the key would stay the same and the
-  ;; plan would steer the new piece with the old piece's shape.
-  (list *pieces-locked*
-        (if (game-active-piece st) (piece-kind (game-active-piece st)) #f)))
+;; The identity of the piece a plan belongs to: the lock count *and* the
+;; kind. A count alone is not enough: a hold swaps the active piece
+;; without locking one, so the key would stay the same and the plan
+;; would steer the new piece with the old piece's shape.
+(let ((piece-key (list locks (piece-kind (game-active-piece game)))))
+  ...)
 ```
 
 Caching a plan requires a cache key, and the *obvious* key (lock count) is
@@ -143,29 +173,39 @@ know what would invalidate it, and make that thing part of the key.
 
 ## 8.4 Steering: one command a frame
 
-`ai-step!` runs once per frame and issues **at most one command**:
+`ai-step-match!` runs once per frame and issues **at most one command**:
 
 ```scheme
-(define (ai-step!)
-  (when (and *ai-enabled?* (playing? *game*) (game-active-piece *game*))
-    (let ((key (piece-key *game*)))
-      (when (not (equal? key *plan-key*))
-        (set! *plan-key* key)
-        (set! *plan-ready* #f))
-      (when (not *plan-ready*)
-        (let ((plan (best-placement *game* *ai-weights*)))
-          (when (not (eq? plan 'pending))
-            (set! *plan-x* (car plan))
-            (set! *plan-rot* (cadr plan))
-            (set! *plan-ready* #t))))
-      (when *plan-ready*
-        (steer-to! *game* *plan-x* *plan-rot*)))))
+(define (ai-step-match! game weights budget locks)
+  (let ((piece-key (list locks (piece-kind (game-active-piece game))))
+        (held-now? #f))
+    (when (or (not (equal? piece-key *plan-key*))
+              (not (eq? (game-board game) *plan-board*)))
+      (set! *plan-key* piece-key)
+      (set! *plan-board* (game-board game))
+      (set! *plan-ready* #f))
+    (when (not *plan-ready*)
+      (let ((plan (best-placement game weights budget locks)))
+        (when (not (eq? plan 'pending))
+          (if plan
+              (begin (set! *plan-x* (car plan))
+                     (set! *plan-rot* (cadr plan))
+                     (set! *plan-ready* #t))
+              (set! *plan-give-up?* #t)))))
+    (cond (held-now? ...)
+          (*plan-give-up?* (slam-piece! game))
+          (*plan-ready* (or (steer-toward game *plan-x* *plan-rot*)
+                            (begin (mark-plan-unreachable!) game)))
+          (else game))))
 ```
 
-and `steer-to!` is a greedy walk: rotate until the rotation matches, move
-until the column matches, then hard-drop. A refused move (a kick failed, a
-shift hit a wall) falls through to `ai-drop!` — the AI never argues with the
-board, it slams what it has.
+and `steer-toward` is a greedy walk: rotate the shorter way round until the
+rotation matches, slide until the column matches, then slam (`slam-piece!`).
+A refused step (a kick failed, a slide hit a wall) marks the target
+unreachable (`mark-plan-unreachable!`) and the search re-plans around it
+— the AI never argues with the board. A piece with no placement
+anywhere is slammed too: `*plan-give-up?*` brings the next piece the fastest
+kind way it can.
 
 Why one command per frame? Because the player can only press one key per
 frame, and an AI that applies ten moves per frame is playing a different game
@@ -183,14 +223,14 @@ AI is exercised through exactly the surface a player uses.
 ## Exercises
 
 0. ⟡ **Running project.** Teach your paddle to track the ball: score a few
-   candidate paddle positions per frame under a `*best-per-frame*`-style
+   candidate paddle positions per frame under a `*placements-per-frame*`-style
    budget, answer `'pending` when the budget runs out, and steer one command
    per frame. Your AI must issue the same left/right commands a player's keys
    produce — no back door.
 1. Add a fifth weight, `holes-row` (holes higher in the stack are worse), to
    `placement-score`. The AI should stop digging under the ridge. Turn the
    weight knob up until you can *watch* it change behavior in `--headless`.
-2. Make `*best-per-frame*` adaptive: 10 placements when the piece is high in
+2. Make `*placements-per-frame*` adaptive: 10 placements when the piece is high in
    the well, 3 when it is about to lock. Measure the sprint win rate change.
 3. The `'pending` protocol is a hand-rolled coroutine. Rewrite `best-placement`
    as a real generator (or CPS) and argue which version a maintainer should
@@ -203,48 +243,3 @@ AI is exercised through exactly the surface a player uses.
   it the player's input surface and nothing more.
 
 *Next: [Testing a game with no mocks](09-testing.md) — the host as data.*
-
-      (cond ((>= i 40)
-             (set! *search-next-placement* i)
-             (list *search-bx* *search-brot*))
-            ((>= scored *best-per-frame*)
-             (set! *search-next-placement* i)
-             'pending)
-            (else ...))))))
-```
-
-Read the three answers it can give:
-
-- `(>= i 40)` → `(list bx brot)` — the plan is ready.
-- budget spent → **`'pending`** — keep the partial best, resume next frame.
-- otherwise → keep scoring.
-
-`'pending` is the trick: the search is a *resumable computation* across
-frames, with its progress in variables instead of a continuation. A piece
-takes ~7 frames to fully plan (40 ÷ 6), which is free — the piece is falling
-anyway.
-
-The candidate generator the loop scores against is itself a pure probe from
-the pipeline — `landing-row-at`, the same function the ghost reads:
-
-```scheme
-;; Where the piece would land if it were at column `x` in rotation `rot`
-;; — the AI's pure probe. `#f` when that placement does not even fit at
-;; the piece's current height (a rotation into a wall), which is how the
-;; planner tells an impossible placement from a bad one.
-(define (landing-row-at state x rot)
-  (let* ((p (game-active-piece state))
-         (name (piece-kind p)))
-    (if (not (fits-at? state name rot x (piece-y p)))
-        #f
-        (let loop ((y (piece-y p)))
-          (if (fits-at? state name rot x (+ y 1))
-              (loop (+ y 1))
-              y)))))
-```
-
-Notice the two answers it can give: a row, or `#f`. The `#f` is not an error —
-it is how the planner *skips* a placement cheaply. In `best-placement`'s loop,
-a refused placement "costs only the crossing" — it does not spend the frame's
-score budget — so a wall-adjacent piece does not burn its planning frames on
-positions that do not exist.

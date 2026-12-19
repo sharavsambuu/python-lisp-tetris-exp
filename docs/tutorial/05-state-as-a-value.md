@@ -122,8 +122,10 @@ Two payoffs:
 ;; dealt from the same future.
 (define (restart-match state)
   (let* ((config (game-config state))
-         (seed (cdr (game-bag state)))
-         ...))
+         (seed (bag-seed (game-bag state)))
+         (fresh (game-with state phase: (playing) score: 0 lines: 0 ...)))
+    (let-values (((name bag*) (bag-next (game-bag state))))
+      (result-unwrap (spawn-into (with-event fresh (restarted)) name bag*)))))
 ```
 
 Notice the PRNG is *owned by the domain*, not by Python's `random`. A game

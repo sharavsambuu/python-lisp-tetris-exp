@@ -8,7 +8,7 @@ one the game actually relies on.
 
 ## How the series teaches
 
-The chapters form one arc, in eight parts. Each chapter opens with
+The chapters form one arc, in nine parts. Each chapter opens with
 **where you are** and **what you will be able to do**, and closes with a
 **checkpoint** — a one-line self-test. Read them in order the first time;
 after that, each stands alone as a reference.
@@ -21,6 +21,22 @@ multiball element, a brick-combo popup, and a pitch-graded shatter. The
 exercises marked ⟡ are its steps; by the end you will have written a second,
 smaller game in this style, and every technique will be something you have
 *campaign-levels-won*, not something you have *read*.
+
+## Reading paths
+
+The series is 26 chapters; nobody has to read all of it in one sitting.
+Pick the route that matches the time you have.
+
+| Time | Read | You get |
+|---|---|---|
+| **30 minutes** | [1](01-the-seam.md), [2](02-closed-vocabularies.md), [3](03-the-railway.md), [5](05-state-as-a-value.md) | The three ideas the codebase is built on: the seam, closed vocabularies, the railway, and state as a value |
+| **Half a day** | the above, then [6](06-frames-and-time.md), [7](07-the-edge.md), [9](09-testing.md) | A whole game loop, its edge, and how a game with no mocks is tested |
+| **A weekend** | the above, then [11](11-bounded-contexts.md), [12](12-the-srfis.md), [13](13-hot-paths.md), [18](18-the-duel.md) | The architecture, the SRFIs, the performance traps, and a pure two-player fight |
+| **Just the Scheme** | [2](02-closed-vocabularies.md), [3](03-the-railway.md), [5](05-state-as-a-value.md), [12](12-the-srfis.md), [25](25-the-dialect.md), [26](26-how-variants-work.md) | The language-level material, with the dialect laid bare |
+| **Porting to Racket/Guile** | [25](25-the-dialect.md), then [26](26-how-variants-work.md) | What is R7RS, what is an SRFI, what is shslisp — and the exercise that ports `domain/` |
+
+The exercises are answered in [answers.md](answers.md) — short answers and
+hints, not a second copy of the book; try the exercise first.
 
 ### Part I — Foundations (how the two worlds meet)
 
@@ -86,6 +102,15 @@ smaller game in this style, and every technique will be something you have
 | 23 | [Content as data: campaigns and localization](23-localization.md) | Data-driven campaign ladders, partial-translation fallbacks, and `(srfi 125)` O(1) locale lookup |
 | 24 | [Debugging, profiling, and the plugin seam](24-tooling-and-profiling.md) | `shs --plugin host.pygame_host:install`, `LispError.format_traceback()`, `profile_scheme()` (`measure_calls`), and `(srfi 64)` |
 
+
+### Part IX — The dialect (what travels, what does not)
+
+| # | Chapter | You learn |
+|---|---------|-----------|
+| 25 | [The dialect: shslisp vs R7RS](25-the-dialect.md) | The three layers (R7RS / SRFIs / shslisp), the four extensions and their standard equivalents, the interpreter's quirks, and a porting exercise |
+| 26 | [How `define-variant` works](26-how-variants-work.md) | Forty lines of the interpreter: what a closed vocabulary really is, and the same macro in Racket |
+
+[**answers.md**](answers.md) — short answers and hints for every chapter's exercises.
 
 ## What the root README flexes → where the series teaches it
 

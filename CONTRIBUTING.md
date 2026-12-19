@@ -1,0 +1,85 @@
+# How to read this repo (and how to change it)
+
+The game is ~6,700 lines of Scheme under `scheme/`, a thin pygame host under
+`host/`, and a lot of writing about both. Nobody reads it top to bottom; this
+page is the map.
+
+## The reading order
+
+1. **`README.md`** — what the game is, how to run it, the seam.
+2. **[`docs/tutorial/README.md`](docs/tutorial/README.md)** — 26 chapters with
+   a **reading-path table** at the top (30 minutes / half a day / a weekend /
+   "just the Scheme" / "porting to Racket"). Start there, not here.
+3. **[`docs/glossary.md`](docs/glossary.md)** — the vocabulary: the railway,
+   the well, the journal, the rail, the leash, the conductor, the seam.
+4. **[`docs/decisions/`](docs/decisions/README.md)** — nine short records of
+   choices the code makes on purpose (and the traps: argument order,
+   `eq?` vs `equal?` on tagged values, prompts vs SDL's main thread).
+5. **`scheme/`** — read the pure core first (`domain/`, `rules/`, `content/`,
+   `versus/`), then the edge (`conductor/`, `presentation/`).
+
+## Running it
+
+```
+python -m host                                    # the game, windowed
+python -m host --headless --frames 900 --autostart --mode sprint --seed 7 --ai
+python -m pytest tests/ -m "not slow" -q          # the fast loop (~80 s)
+python -m pytest tests/ -q                        # everything (~12 min)
+```
+
+The slow suites are `test_gameplay_behavior`, `test_shell_transitions` and
+`test_self_play_matches` in `tests/test_scheme.py`; the rest is the fast loop.
+
+## The rules the code keeps
+
+These are not style preferences — tests enforce most of them:
+
+- **The seam is a closed list.** Host primitives are named once, in
+  `PygameHost.primitives()`; `tests/test_kernel_and_fences.py` pins the set
+  against the fake host. Add a primitive in both hosts, or not at all.
+- **Pure contexts stay pure.** `scheme/{core,domain,rules,content,policies,versus}`
+  may import `(scheme base)`, SRFIs, each other and `(tetris result)` — never
+  a painter, a speaker, or the clock. `tests/test_scheme.py`'s fence fails if
+  one does. `domain/` may not import `(tetris rules)`.
+- **One vocabulary per closed set.** Phases, events, refusals, commands,
+  modes, screens, menu actions, sides, drop kinds, search phases, popup kinds,
+  origins and duel winners are `define-variant`s; every dispatch is a
+  `variant-match`. A new case is a loud failure everywhere it must be handled.
+- **Values, not state.** A game, a duel, a menu, a bag, a plan are values;
+  `-with` updaters (`game-with`, `config-with`, `duel-with-left`) answer new
+  ones. Mutation lives at the edge (the effects rail, the view caches, the
+  conductor's session globals).
+- **The journal is data.** Rules journal facts (`(cleared rows b2b?)`,
+  `(dropped d)`), the edge drains them once and turns them into sound and
+  light. Nothing else invents events.
+- **Refusals are data.** `(err (wall))`, not an exception. Conditions are for
+  programmer errors and for the player's options (`(raise (list "unknown mode"
+  …))`).
+- **Every `!` is a side effect.** No hidden mutation.
+- **Tests are the spec.** A behaviour worth keeping gets a test in
+  `tests/scm/` (Scheme, via the fake host) or `tests/` (Python, via the real
+  host); the tutorial's code blocks are parsed by
+  `tests/test_tutorial_snippets.py`, so a stale snippet fails CI.
+
+## Adding a feature — the checklist
+
+1. **Pure first.** Put the rule in `domain/` or `rules/` as a value → value
+   function; test it in `tests/scm/domain-tests.scm`.
+2. **A fact if the edge must see it.** Add the case to the `event` variant in
+   `domain/game.scm`; the matchers over events (`conductor/effects.scm`,
+   `versus/duel.scm`) are where it becomes sound or light.
+3. **Edge last.** `conductor/` owns screens, keys, the session; `presentation/`
+   paints. Keep the fence: no host name in the pure tree.
+4. **Write it down** if the choice was a choice: a short record in
+   `docs/decisions/` (see the existing nine for the shape).
+5. **Keep the docs true.** If you rename or remove an identifier, the tutorial
+   snippet test will tell you which chapter quotes it.
+
+## Notes
+
+- `docs/task-ledger.local.md` is a **local-only** working document (it matches
+  `*.local.md` in `.gitignore`); the durable record is `docs/decisions/` and
+  the tutorial.
+- The interpreter (`shslisp`) is a separate repository, pulled from git by
+  `requirements-dev.txt`. `docs/tutorial/25-the-dialect.md` says exactly which
+  forms are R7RS, which are SRFIs, and which are shslisp's own.

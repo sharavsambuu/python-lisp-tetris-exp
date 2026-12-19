@@ -46,11 +46,16 @@
     ;;
     ;; A menu is not a widget, it is a *value*: a list of (label value)
     ;; entries and an index. Functional on purpose: `menu-move` returns a
-    ;; new menu rather than editing one.
+    ;; new menu rather than editing one. The record keeps the cursor from
+    ;; being a raw `cadr` on a two-element list.
 
-    (define (make-menu entries) (list entries 0))
-    (define (menu-entries m) (car m))
-    (define (menu-cursor m) (cadr m))
+    (define-record-type menu
+      (make-menu-record entries cursor)
+      menu?
+      (entries menu-entries)
+      (cursor menu-cursor))
+
+    (define (make-menu entries) (make-menu-record entries 0))
     (define (menu-count m) (length (menu-entries m)))
     (define (menu-at m i) (list-ref (menu-entries m) i))
     (define (menu-selected m)
@@ -68,10 +73,10 @@
                    (i (cond ((< raw 0) (- n 1))
                             ((>= raw n) 0)
                             (else raw))))
-              (list (menu-entries m) i)))))
+              (make-menu-record (menu-entries m) i)))))
     (define (menu-set m i)
       (if (and (>= i 0) (< i (menu-count m)))
-          (list (menu-entries m) i)
+          (make-menu-record (menu-entries m) i)
           m))
 
     ;; The menu as the lines the overlay draws: the cursor marked, the
@@ -165,7 +170,7 @@
     (define (campaign-menu camp)
       (make-menu
        (map (lambda (ch i)
-              (let ((done? (level-done-at? *done* (campaign-id camp) i
+              (let ((done? (level-done-at? *campaign-levels-won* (campaign-id camp) i
                                           (challenge-id ch))))
                 (list (format #f "~a. ~a~a"
                               i
@@ -182,7 +187,7 @@
     ;; personas past the next rung wear the lock mark, and the beaten ones
     ;; wear their record.
     (define (ladder-rank)
-      (profile-ref *profile* "ladder" 0))
+      (profile-ref *profile* "ladder" default: 0))
 
     (define (versus-menu)
       (make-menu
@@ -192,10 +197,10 @@
              (let* ((p (car ps))
                     (locked (> i (ladder-rank)))
                     (rec (let ((e (assoc (symbol->string (persona-id p))
-                                         (profile-ref *profile* "records" '()))))
+                                         (profile-ref *profile* "records" default: '()))))
                            (if e (cdr e) '())))
-                    (wins (profile-ref rec "wins" 0))
-                    (losses (profile-ref rec "losses" 0))
+                    (wins (profile-ref rec "wins" default: 0))
+                    (losses (profile-ref rec "losses" default: 0))
                     (label (string-append
                             (persona-name p)
                             " — "
@@ -215,7 +220,7 @@
     (define (mode-menu)
       (make-menu
        (map (lambda (m)
-              (let ((best (best-for *bests* (symbol->string m))))
+              (let ((best (best-for *best-scores* (symbol->string m))))
                 (list (if (> best 0)
                           (format #f "~a  ~a ~a"
                                   (mode-name-tr m)
@@ -228,42 +233,42 @@
     ;; The level picker: one entry, moved with the arrows — the *value* is
     ;; the number itself, so the label and the truth cannot drift apart.
     (define (level-menu)
-      (make-menu (list (list (tr-fmt 'menu-level-n *level*)
-                             (cons 'level *level*)))))
+      (make-menu (list (list (tr-fmt 'menu-level-n *free-play-level*)
+                             (cons 'level *free-play-level*)))))
 
     (define (show-screen! screen menu)
-      (set! *screen* screen)
-      (set! *menu* menu)
+      (set! *current-screen* screen)
+      (set! *current-menu* menu)
       (view-reset!)   ; menus wear no match's flash or beam
-      (set! *dirty* #t))
+      (set! *repaint-needed?* #t))
 
     (define (back!)
-      (case *screen*
+      (case *current-screen*
         ((title) (quit!))
         (else (show-screen! 'title (title-menu)))))
 
     ;; The screen's own text, as overlay specs — the biggest type on the
     ;; window, centred line by line.
     (define (screen-overlay)
-      (case *screen*
+      (case *current-screen*
         ((title)
-         (menu-overlay *menu* "SCHEME TETRIS" (tr 'hint-title)))
+         (menu-overlay *current-menu* "SCHEME TETRIS" (tr 'hint-title)))
         ((campaign)
-         (menu-overlay *menu*
-                       (campaign-title-tr *campaign*)
+         (menu-overlay *current-menu*
+                       (campaign-title-tr *current-campaign*)
                        (string-append (challenge-goal-tr
-                                       (cdr (menu-selected *menu*)))
+                                       (cdr (menu-selected *current-menu*)))
                                       "   "
                                       (tr 'hint-esc-back))))
         ((mode)
-         (menu-overlay *menu* (tr 'title-free-play) (tr 'hint-mode)))
+         (menu-overlay *current-menu* (tr 'title-free-play) (tr 'hint-mode)))
         ((versus)
-         (menu-overlay *menu* (tr 'title-versus) (tr 'hint-versus)))
+         (menu-overlay *current-menu* (tr 'title-versus) (tr 'hint-versus)))
         ((level)
-         (menu-overlay *menu*
+         (menu-overlay *current-menu*
                        (string-append (tr 'title-starting-level)
                                       " — "
-                                      (mode-name-tr *mode*))
+                                      (mode-name-tr *free-play-mode*))
                        (tr 'hint-level)))
         (else '())))
 
@@ -285,24 +290,25 @@
     ;; dispatch is string=?, never `case` (whose eqv? would compare the
     ;; strings' identities, and two spellings of "down" are not one key).
     (define (menu-key! key)
-      (cond ((string=? key "up")
-             (set! *menu* (menu-move *menu* -1)) (sfx! "menu-move") (set! *dirty* #t))
-            ((string=? key "down")
-             (set! *menu* (menu-move *menu* 1)) (sfx! "menu-move") (set! *dirty* #t))
-            ((string=? key "return") (choose!))
-            ((string=? key "escape") (back!) (sfx! "pause"))
-            ((string=? key "q") (quit!))
-            (else #f)))
+      (match key
+        ("up"   (set! *current-menu* (menu-move *current-menu* -1))
+                (sfx! "menu-move") (set! *repaint-needed?* #t))
+        ("down" (set! *current-menu* (menu-move *current-menu* 1))
+                (sfx! "menu-move") (set! *repaint-needed?* #t))
+        ("return" (choose!))
+        ("escape" (back!) (sfx! "pause"))
+        ("q" (quit!))
+        (,_ #f)))
 
     ;; What the selected entry *means*, per screen — the whole of the
     ;; shell's decisions, in one dispatch. A challenge's ladder position is
     ;; its index in the campaign, so the level key a win writes is the same
     ;; key the ladder screen read.
     (define (choose!)
-      (let ((sel (menu-selected *menu*)))
+      (let ((sel (menu-selected *current-menu*)))
         (case (car sel)
           ((campaign)
-           (set! *campaign* (cdr sel))
+           (set! *current-campaign* (cdr sel))
            (show-screen! 'campaign (campaign-menu (cdr sel)))
            (sfx! "menu-select"))
           ((challenge)
@@ -312,11 +318,11 @@
            ;; alist), falling back to the first rung if never found.
            (let* ((ch (cdr sel))
                   (idx (or (srfi-1:list-index (lambda (e) (eq? e ch))
-                                              (campaign-levels *campaign*))
+                                              (campaign-levels *current-campaign*))
                            0)))
              (start-match! (challenge-mode ch) (challenge-options ch)
                            'campaign ch
-                           (level-key (campaign-id *campaign*) (challenge-id ch))
+                           (level-key (campaign-id *current-campaign*) (challenge-id ch))
                            (+ idx 1))))
           ((versus) (show-screen! 'versus (versus-menu)) (sfx! "menu-select"))
           ((persona)
@@ -329,7 +335,7 @@
                                 (else (loop (cdr ls) (+ i 1)))))))
              (if (<= rank (ladder-rank))
                  (start-duel! p)
-                 (begin (sfx! "denied") (set! *dirty* #t)))))
+                 (begin (sfx! "denied") (set! *repaint-needed?* #t)))))
           ((free-play) (show-screen! 'mode (mode-menu)) (sfx! "menu-select"))
           ((language)
            ;; The setting IS the entry: RETURN cycles the locale, the menu
@@ -339,17 +345,17 @@
            ;; cursor off the end.
            (cycle-locale!)
            (profile-record-locale!)
-           (set! *menu* (menu-set (make-menu (menu-entries (title-menu)))
-                                  (menu-cursor *menu*)))
+           (set! *current-menu* (menu-set (make-menu (menu-entries (title-menu)))
+                                  (menu-cursor *current-menu*)))
            (sfx! "menu-move")
-           (set! *dirty* #t))
+           (set! *repaint-needed?* #t))
           ((mode)
-           (set! *mode* (cdr sel))
+           (set! *free-play-mode* (cdr sel))
            (show-screen! 'level (level-menu))
            (sfx! "menu-select"))
           ((level)
-           (start-match! *mode*
-                         (list (list 'starting-level *level*))
+           (start-match! *free-play-mode*
+                         (list (list 'starting-level *free-play-level*))
                          'free #f #f #f))
           ((quit) (quit!))
           (else #f))))
@@ -357,14 +363,15 @@
     ;; The level picker's arrows: left/right step, up/down skip five — and
     ;; the menu re-renders because the label carries the number.
     (define (level-step! delta)
-      (set! *level* (max 1 (min *level-count* (+ *level* delta))))
-      (set! *menu* (level-menu))
-      (set! *dirty* #t))
+      (set! *free-play-level* (max 1 (min *level-count* (+ *free-play-level* delta))))
+      (set! *current-menu* (level-menu))
+      (set! *repaint-needed?* #t))
 
     (define (menu-key-with-level! key)
-      (cond ((string=? key "left")  (level-step! -1))
-            ((string=? key "right") (level-step! 1))
-            ((string=? key "up")    (level-step! 5))
-            ((string=? key "down")  (level-step! -5))
-            (else (menu-key! key))))
+      (match key
+        ("left"  (level-step! -1))
+        ("right" (level-step! 1))
+        ("up"    (level-step! 5))
+        ("down"  (level-step! -5))
+        (,_ (menu-key! key))))
 )

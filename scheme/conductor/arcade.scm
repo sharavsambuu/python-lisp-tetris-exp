@@ -34,10 +34,8 @@
 ;;; Public names: arcade-main.
 (import (scheme base)
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
-        (srfi 26)
         (srfi 88)
-        (srfi 158)
-        (srfi 190)
+        (srfi 27)
         (tetris result)
         (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris game)
         (tetris duel) (tetris roster)
@@ -48,53 +46,56 @@
     ;;  The session — the edge's own state, never inside a match record    ;;
     ;; ---------------------------------------------------------------- ;;
 
-    (define *screen* 'title)   ;; title | campaign | mode | level | play
-    ;; The raw menu shape — `(entries cursor)` — until boot! builds the real
-    ;; one (make-menu lives in screens.scm; the conductor's files share one
-    ;; interaction environment).
-    (define *menu* (list '() 0))
-    (define *mode* 'marathon) ;; the free-play mode the player picked (a symbol)
-    (define *level* 1)         ;; the free-play level a match starts on
-    (define *bests* '())       ;; ((label score) ...) — this session's bests
-    (define *campaign* #f)     ;; the campaign whose levels the screen shows
-    (define *challenge* #f)    ;; the challenge the live match was built from
-    (define *origin* 'free)    ;; free | campaign
-    (define *playing-key* #f)  ;; the campaign level key being played, if any
-    (define *playing-index* #f)
-    (define *done* '())        ;; the campaign levels already won
-    (define *ai* #f)           ;; does Lisp play? (A toggles)
-    (define *st* (new-game))   ;; the live match, when there is one
-    (define *dirty* #t)        ;; does the screen need paint?
-    (define *duel-paint-acc* 0)
-    (define *duel-paint-interval-ms* 500) ;; heartbeat: the duel clock's refresh
+    (define *current-screen* 'title)   ;; title | campaign | mode | level | play
+    ;; The current menu — a menu record (make-menu lives in screens.scm; the
+    ;; conductor's files share one interaction environment, screens.scm loads
+    ;; first).
+    (define *current-menu* (make-menu '()))
+    (define *free-play-mode* 'marathon) ;; the free-play mode the player picked (a symbol)
+    (define *free-play-level* 1)         ;; the free-play level a match starts on
+    (define *best-scores* '())       ;; ((label score) ...) — this session's bests
+    (define *current-campaign* #f)     ;; the campaign whose levels the screen shows
+    (define *current-challenge* #f)    ;; the challenge the live match was built from
+    (define *match-origin* 'free)    ;; free | campaign
+    (define *campaign-level-key* #f)  ;; the campaign level key being played, if any
+    (define *campaign-level-index* #f)
+    (define *campaign-levels-won* '())        ;; the campaign levels already won
+    (define *ai-enabled?* #f)           ;; does Lisp play? (A toggles)
+    (define *game* (new-game))   ;; the live match, when there is one
+    (define *repaint-needed?* #t)        ;; does the screen need paint?
+    (define *duel-repaint-elapsed-ms* 0)
+    (define *duel-repaint-interval-ms* 500) ;; heartbeat: the duel clock's refresh
 
     ;; How far up the level ladder *free play* offers. A design choice, not
     ;; a rule: the domain's progression keeps going, this is just how high a
     ;; cold start is worth offering.
     (define *level-count* 10)
 
+    ;; The next match's seed: SRFI 27's default random source (the domain's
+    ;; Lehmer generator stays untouched — a seed is only where its stream
+    ;; starts).
     (define (new-seed)
-      (+ 1 (modulo (current-jiffy) 1000000007)))
+      (+ 1 (random-integer 1000000007)))
 
     ;; The seed the host handed us (--seed), or the clock's.
-    (define *seed* #f)
+    (define *pending-seed* #f)
 
     ;; The AI the "A" key turns on. The same search as the one-ply library,
     ;; so watching the arcade play is watching that arithmetic again.
     ;; Five dials now: attack prices the rows a placement completes — the
     ;; term the roster's personas lean on. A persona's weights replace
     ;; this value wholesale when the versus screens arrive (stage 5).
-    (define *weights* (weights 2.0 2.5 0.5 0.6 1.0))
+    (define *ai-weights* (weights 2.0 2.5 0.5 0.6 1.0))
 
     ;; The director the "D" key turns on. Its decision core is the pure
     ;; arithmetic of (tetris director); the edge owns the loop around it —
     ;; on/off, the knobs, and the cooldown memory (the clock reading of
     ;; the last adjustment, so the pace speaks slowly, not every frame).
-    (define *director* #f)
+    (define *director-enabled?* #f)
     (define *director-config* (make-director))
-    (define *director-last* 0)
+    (define *director-last-ms* 0)
     (define *director-cooldown* 1000)  ;; ms of match clock between adjustments
-    (define *director-threshold* 0.05) ;; pace change worth announcing
+    (define *director-pace-epsilon* 0.05) ;; pace change worth announcing
     ;; ---------------------------------------------------------------- ;;
     ;;  The match — start, finish, the ladder walk                         ;;
     ;; ---------------------------------------------------------------- ;;
@@ -114,22 +115,22 @@
                  (display "match refused: ")
                  (display (describe-condition e))
                  (newline)))
-        (let ((seed (or *seed* (new-seed))))
+        (let ((seed (or *pending-seed* (new-seed))))
           ;; The host's --seed steers the FIRST match of the session and
           ;; then expires: a pinned seed is a test's handle and a replay
           ;; wish, never a session-long sentence — without this, every
           ;; match after the first re-dealt the same opening forever.
-          (set! *seed* #f)
-          (set! *st* (fresh-game seed: seed mode: mode-name options: options))
-          (set! *origin* origin)
-          (set! *challenge* challenge)
-          (set! *playing-key* key)
-          (set! *playing-index* index)
-          (set! *dirty* #t)
-          (set! *settled* #f)
-          (set! *screen* 'play)
-          (set! *director-last* 0)   ; the cooldown restarts with the match
-          (set! *lock-count* 0)      ; the AI's piece key is per match
+          (set! *pending-seed* #f)
+          (set! *game* (started-game seed: seed mode: mode-name options: options))
+          (set! *match-origin* origin)
+          (set! *current-challenge* challenge)
+          (set! *campaign-level-key* key)
+          (set! *campaign-level-index* index)
+          (set! *repaint-needed?* #t)
+          (set! *outcome-recorded?* #f)
+          (set! *current-screen* 'play)
+          (set! *director-last-ms* 0)   ; the cooldown restarts with the match
+          (set! *pieces-locked* 0)      ; the AI's piece key is per match
           (reset-ai!)
           (view-reset!)
           (sfx! "start"))))
@@ -147,22 +148,18 @@
         ;; The best is FREE PLAY's scoreboard: a campaign's score is the
         ;; rung's, and recording it here leaked ladder wins (and ladder
         ;; losses) into the mode list the title decorates.
-        (if (eq? *origin* 'free)
-            (let ((prev (best-for *bests* label)))
-              (set! *bests* (record-best *bests* label (game-score st)))
+        (when (eq? *match-origin* 'free) (let ((prev (best-for *best-scores* label)))
+              (set! *best-scores* (record-best *best-scores* label (game-score st)))
               ;; A beaten best is worth a moment: the result overlay wears
               ;; its badge, and the speaker has its own little fanfare.
               (if (and (> (game-score st) 0) (> (game-score st) prev))
                   (begin (view-new-best!) (sfx! "record"))
-                  #f))
-            #f)
-        (if (and (eq? *origin* 'campaign)
-                 *playing-key*
-                 (phase-won? st))
-            (begin
-              (set! *done* (mark-done *done* *playing-key*))
-              #t)
-            #f)
+                  #f)))
+        (when (and (eq? *match-origin* 'campaign)
+                 *campaign-level-key*
+                 (won? st)) (begin
+              (set! *campaign-levels-won* (mark-done *campaign-levels-won* *campaign-level-key*))
+              #t))
         ;; The settle is the save point: the outcome is final, so the
         ;; disk is worth exactly one write.
         (profile-sync-progress!)
@@ -171,9 +168,9 @@
     ;; The level a won campaign match hands the player: the next rung of the
     ;; ladder, or #f when the ladder is finished.
     (define (next-challenge)
-      (if (and *campaign* *playing-index*)
-          (let ((levels (campaign-levels *campaign*))
-                (next (+ *playing-index* 1)))
+      (if (and *current-campaign* *campaign-level-index*)
+          (let ((levels (campaign-levels *current-campaign*))
+                (next (+ *campaign-level-index* 1)))
             (if (<= next (length levels))
                 (list-ref levels (- next 1))
                 #f))
@@ -191,11 +188,11 @@
     ;; walk, and the director speaks at most once a second, so the
     ;; read rides the cadence, not the frame.
     (define (direct! st)
-      (if (>= (- (game-clock st) *director-last*) *director-cooldown*)
+      (if (>= (- (game-elapsed-ms st) *director-last-ms*) *director-cooldown*)
           (let ((m (director-pace *director-config* (pressure st))))
-            (set! *director-last* (game-clock st))
-            (if (>= (abs (- m (game-pace st))) *director-threshold*)
-                (with-event (game-with st pace: m) (paced m))
+            (set! *director-last-ms* (game-elapsed-ms st))
+            (if (>= (abs (- m (game-pace-multiplier st))) *director-pace-epsilon*)
+                (with-event (game-with st pace-multiplier: m) (paced m))
                 st))
           st))
 
@@ -204,30 +201,33 @@
     ;; happened in) — and the state the events produced is SAVED, or the
     ;; player's keys would land in a discarded world — then the AI's one
     ;; step, then gravity, then the draw. A frame draws only when something
-    ;; happened — and `*dirty*` is read HERE, after the events, on purpose:
+    ;; happened — and `*repaint-needed?*` is read HERE, after the events, on purpose:
     ;; a pause keypress sets it mid-frame, and the veil must paint this
     ;; frame. Held-key repeats arrived in this frame's events, pumped by
     ;; the host on its own clock.
     (define (play-frame st)
       (let* ((dt (tick!))
              (evs (poll-events!)))
-        (set! *st* (apply-events st evs))
+        (set! *game* (apply-events! st evs))
         (ai-step!)
-        (when *director* (set! *st* (direct! *st*)))
-        (let-values (((st* time-moved) (step-time-v *st* dt)))
-          (set! *st* st*)
-          (view-fx-step! dt *st*)
-          (let* ((anything (or *dirty* time-moved
-                               (view-busy? *st*)
-                               (not (null? (game-journal *st*))))))
+        (when *director-enabled?* (set! *game* (direct! *game*)))
+        (let-values (((st* time-moved) (step-time-v *game* dt)))
+          (set! *game* st*)
+          (view-fx-step! dt *game*)
+          (let* ((anything (or *repaint-needed?* time-moved
+                               (view-busy? *game*)
+                               (not (null? (game-journal *game*))))))
             ;; The drained state is the state: `drain-journal!` answers the
             ;; record with the paper trail cleared, and losing that value
             ;; would re-count every old fact on every frame — the journal
-            ;; must actually drain.
+            ;; must actually drain. Drain BEFORE the paint: the drop trail
+            ;; copies the cells the LAST paint drew (`*last-*-cells*`),
+            ;; which are the dropped piece's — painting first overwrote
+            ;; them with the newly spawned piece.
             (if anything
                 (begin
-                  (draw-game! *st*)
-                  (set! *st* (drain-journal! *st*)))
+                  (set! *game* (drain-journal! *game*))
+                  (draw-game! *game*))
                 #f)))))
 
     ;; Gravity is silent by design: a fall journals nothing, or the speaker
@@ -237,10 +237,15 @@
     ;; next shape) or the clock crossed a whole second (the ultra's HUD
     ;; counts in them). Everything else time can cause — a lock, a clear, a
     ;; victory — journals, and the journal check upstream catches it.
-    (define (piece-fields p)
-      (if p
-          (list (falling-name p) (falling-x p) (falling-y p) (falling-rot p))
-          '()))
+    ;; Compared field by field: the old `equal?` of two 4-element lists
+    ;; allocated two lists every frame just to answer "did it move?".
+    (define (piece-changed? p p*)
+      (cond ((and (not p) (not p*)) #f)
+            ((or (not p) (not p*)) #t)
+            (else (or (not (eq? (piece-kind p) (piece-kind p*)))
+                      (not (= (piece-x p) (piece-x p*)))
+                      (not (= (piece-y p) (piece-y p*)))
+                      (not (= (piece-rot p) (piece-rot p*)))))))
 
     ;; step-time answers a Result; the loop lives below the railway, so this
     ;; little stair takes it down: state, plus whether time changed anything
@@ -250,10 +255,9 @@
         (if (result-ok? r)
             (let ((st* (ok-value r)))
               (values st*
-                      (or (not (equal? (piece-fields (game-active st))
-                                       (piece-fields (game-active st*))))
-                          (not (= (quotient (game-clock st) 1000)
-                                  (quotient (game-clock st*) 1000))))))
+                      (or (piece-changed? (game-active-piece st) (game-active-piece st*))
+                          (not (= (quotient (game-elapsed-ms st) 1000)
+                                  (quotient (game-elapsed-ms st*) 1000))))))
             (values st #f))))
     ;; ---------------------------------------------------------------- ;;
     ;;  The loop                                                           ;;
@@ -262,7 +266,7 @@
     ;; A terminal match settles itself once: the best is recorded, the
     ;; campaign rung is marked, and the flag keeps the settle from repeating
     ;; every frame the result sits on screen.
-    (define *settled* #t)
+    (define *outcome-recorded?* #t)
 
     ;; A terminal or paused match is a *decision point*, not a frame to
     ;; simulate: pump its keys through `play-key!`, keep the effects
@@ -270,12 +274,12 @@
     (define (result-step!)
       (let ((dt (tick!))
             (evs (poll-events!)))
-        (view-fx-step! dt *st*)
+        (view-fx-step! dt *game*)
         ;; One batch, one screen: a key that leaves the match (ESC to
         ;; title) ends the batch — the rest belongs to the next screen's
         ;; frame, not to a match that no longer owns the window.
-        (let loop ((rest evs) (screen *screen*))
-          (if (or (null? rest) (not (eq? *screen* screen)))
+        (let loop ((rest evs) (screen *current-screen*))
+          (if (or (null? rest) (not (eq? *current-screen* screen)))
               #f
               (let ((type (cadr (assq type: (car rest)))))
                 (case type
@@ -284,58 +288,59 @@
                    (play-key! (cadr (assq key: (car rest)))))
                   (else #f))
                 (loop (cdr rest) screen))))
-        (if (eq? *screen* 'play)
+        (if (eq? *current-screen* 'play)
             ;; Still the match's screen: paint it, and the drain speaks
             ;; for it.
-            (if (or *dirty* (view-busy? *st*) (not (null? (game-journal *st*))))
+            (if (or *repaint-needed?* (view-busy? *game*) (not (null? (game-journal *game*))))
                 (begin
-                  (draw-game! *st*)
-                  ;; The drained state is the state — the live path's own
-                  ;; discipline. Dropping this value left the terminal fact
-                  ;; in the journal forever: the result screen repainted and
-                  ;; replayed its sound every frame.
-                  (set! *st* (drain-journal! *st*))
-                  (set! *dirty* #f))
+                  ;; Same order as the live path: drain first (the drop
+                  ;; trail reads the last paint's cells), then paint the
+                  ;; drained state. Dropping the drained value left the
+                  ;; terminal fact in the journal forever: the result
+                  ;; screen repainted and replayed its sound every frame.
+                  (set! *game* (drain-journal! *game*))
+                  (draw-game! *game*)
+                  (set! *repaint-needed?* #f))
                 #f)
             ;; A key LEFT the match this frame (ESC/RETURN to the title):
             ;; the journal still drains — `drain-journal!` is the one place
             ;; facts become sounds and effects, and a fact must not depend
             ;; on which screen comes next — but the PAINT is the new
-            ;; screen's job. `*dirty*` stays set, so the menu paints the
+            ;; screen's job. `*repaint-needed?*` stays set, so the menu paints the
             ;; title on the very next frame. Painting the old match here
             ;; and clearing the flag left the player staring at GAME OVER
             ;; on a screen that believed it was the title.
             (begin
-              (set! *st* (drain-journal! *st*))
+              (set! *game* (drain-journal! *game*))
               #f))))
 
     (define (play-step!)
-      (if (phase-playing? *st*)
+      (if (playing? *game*)
           (begin
-            (play-frame *st*)
-            (set! *dirty* (quit-requested?)))
+            (play-frame *game*)
+            (set! *repaint-needed?* (quit-requested?)))
           (result-step!))
       ;; Settle once, whatever route the terminal state arrived by: it can
       ;; land inside the frame above, or already sit terminal at frame
       ;; entry (a scripted or restored match) — a route that used to skip
       ;; the settle entirely, so no best was recorded and no rung marked.
-      (if (or (phase-over? *st*) (phase-won? *st*))
-          (if *settled*
+      (if (or (over? *game*) (won? *game*))
+          (if *outcome-recorded?*
               #f
               (begin
-                (set! *settled* #t)
-                (set! *dirty* #t)
-                (settle-match! *st*)))
-          (set! *settled* #f)))
+                (set! *outcome-recorded?* #t)
+                (set! *repaint-needed?* #t)
+                (settle-match! *game*)))
+          (set! *outcome-recorded?* #f)))
     (define (menu-step!)
       (let ((dt (tick!))
             (evs (poll-events!)))
-        (view-fx-step! dt *st*)
+        (view-fx-step! dt *game*)
         ;; One batch, one screen (the duel frame's own guard): a RETURN
         ;; that starts a match must not let the same poll's ESC pause
         ;; the brand-new game in its first frame.
-        (let loop ((rest evs) (screen *screen*))
-          (if (or (null? rest) (not (eq? *screen* screen)))
+        (let loop ((rest evs) (screen *current-screen*))
+          (if (or (null? rest) (not (eq? *current-screen* screen)))
               #f
               (let ((type (cadr (assq type: (car rest)))))
                 (case type
@@ -346,20 +351,35 @@
                    (dispatch-repeat! (cadr (assq key: (car rest)))))
                   (else #f))
                 (loop (cdr rest) screen))))
-        (if (and *dirty* (not (eq? *screen* 'play)))
+        (if (and *repaint-needed?* (not (eq? *current-screen* 'play)))
             (begin
               (draw-screen!)
-              (set! *dirty* (quit-requested?)))
+              (set! *repaint-needed?* (quit-requested?)))
             ;; A pick started a match this frame: the screen is the match's
-            ;; now, and the live path paints it — its `*dirty*` is still
+            ;; now, and the live path paints it — its `*repaint-needed?*` is still
             ;; set. Painting the menu shape here flashed one frame of
             ;; empty shell between the menus and the board.
             #f)))
 
     (define (arcade-step!)
-      (cond ((eq? *screen* 'play) (play-step!))
-            ((eq? *screen* 'duel) (duel-frame))
+      (cond ((eq? *current-screen* 'play) (play-step!))
+            ((eq? *current-screen* 'duel) (duel-frame))
             (else (menu-step!))))
+
+    ;; The frame's step ceiling: an honest painted frame costs a few
+    ;; thousand interpreter steps, an AI frame a few tens of thousands, and
+    ;; an endless loop inside a frame dies with a LispBudgetError instead of
+    ;; hanging the game. `call-with-step-budget` swaps in a fresh budget for
+    ;; the frame's dynamic extent (the DSL's public door), so the whole
+    ;; session — one root evaluation — still runs forever under fresh counts.
+    ;; The host's FRAME_STEPS_BUDGET mirrors this number.
+    (define frame-steps-budget 5000000)
+
+    ;; One frame under its own step budget. `arcade-main` calls this; the
+    ;; tests drive `arcade-step!` directly (the pytest bootstrap sizes their
+    ;; budget per suite).
+    (define (arcade-frame!)
+      (call-with-step-budget frame-steps-budget arcade-step!))
 
     (define (arcade-main)
       (open-window! window-width window-height "Scheme Tetris — shs DSL")
@@ -368,7 +388,7 @@
         (if (quit-requested?)
             (begin (profile-save!) (quit!) #f)
             (begin
-              (arcade-step!)
+              (arcade-frame!)
               (loop))))))
 
     ;; The host's boot config — the CLI as an alist: `((mode . "sprint")
@@ -392,15 +412,22 @@
               (autostart (opt 'autostart))
               (locale (opt 'locale))
               (duel (opt 'duel)))
-          (if seed (set! *seed* seed) #f)
-          (if ai (set! *ai* #t) #f)
-          (if director (set! *director* #t) #f)
+          (when seed (set! *pending-seed* seed))
+          (when ai (set! *ai-enabled?* #t))
+          (when director (set! *director-enabled?* #t))
           ;; The lookahead is on by default; the flag carried #f to turn
           ;; it off. assq, not opt: an absent key and a #f value must
           ;; not be the same answer here.
           (let ((entry (assq 'lookahead cfg)))
-            (if entry (set! *ai-lookahead* (cdr entry)) #f))
-          (if locale (set-locale! (string->symbol locale)) #f)
+            (when entry (set! *ai-lookahead* (cdr entry))))
+          ;; A bad --locale is refused by name and the session keeps
+          ;; English: the flag is a wish, not a reason to fail the boot.
+          (when locale
+            (guard (e (#t
+                       (display "locale refused: ")
+                       (display (describe-condition e))
+                       (newline)))
+              (set-locale! (string->symbol locale))))
           (cond (duel
                  ;; A --duel persona name boots straight into the fight.
                  (let ((p (persona-by-id (string->symbol duel))))
@@ -412,10 +439,10 @@
                          (newline)
                          (show-screen! 'title (title-menu))))))
                 ((and autostart mode)
-                 (set! *mode* (string->symbol mode))
-                 (set! *level* (or level 1))
-                 (start-match! *mode*
-                               (list (list 'starting-level *level*))
+                 (set! *free-play-mode* (string->symbol mode))
+                 (set! *free-play-level* (or level 1))
+                 (start-match! *free-play-mode*
+                               (list (list 'starting-level *free-play-level*))
                                'free #f #f #f))
                 (autostart
                  ;; A bare --autostart is the classic marathon — but a
@@ -427,10 +454,8 @@
                                    '())
                                'free #f #f #f))
                 (else
-                 (if mode
-                     (begin
+                 (when mode (begin
                        (display "--mode ignored without --autostart: ")
                        (display mode)
-                       (newline))
-                     #f)
+                       (newline)))
                  (show-screen! 'title (title-menu)))))))

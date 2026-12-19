@@ -108,25 +108,27 @@ The interpreter's step budget is a hang detector scoped to one root
 evaluation — and a game session *is* one root evaluation (`arcade-main`'s
 tail loop), so the naive fixes are both wrong: leave it at 5M and an honest
 session dies two minutes in; raise it to a session-length 2e9 and the
-detector never fires again. The fix that keeps both properties: **the host
-resets the counter once per frame.** `tick!` is the one primitive the
-conductor calls on every frame path, so it is the honest frame boundary —
-and `FRAME_STEPS_BUDGET` (5M) now reads as "steps one frame may spend." An
-honest frame costs a few thousand steps; an endless loop in a frame dies
-loudly, mid-game, with a `LispBudgetError`.
+detector never fires again. The fix that keeps both properties: **wrap
+every frame in its own budget.** The DSL's public door is
+`(call-with-step-budget n thunk)`: it installs a fresh budget for the
+thunk's dynamic extent and restores the caller's afterwards (LIFO for
+nested overrides), so the conductor's loop wraps each frame:
 
-```python
-def tick(self) -> int:
-    """One frame: hold ~60 fps, answer the elapsed milliseconds.
+```scheme
+(define frame-steps-budget 5000000)
 
-    Also the frame boundary for the interpreter's step budget — the
-    counter is reset here, once per frame, so ``FRAME_STEPS_BUDGET``
-    reads as "steps one frame may spend" and the hang detector still
-    detects hangs (see :func:`_reset_frame_budget`).
-    """
-    _reset_frame_budget()
-    dt = self.clock.tick(60)
+(define (arcade-frame!)
+  (call-with-step-budget frame-steps-budget arcade-step!))
+
+(define (arcade-main)
+  ... (let loop () (if (quit-requested?) ... (begin (arcade-frame!) (loop)))))
 ```
+
+An honest frame costs a few thousand steps; an endless loop in a frame
+dies loudly, mid-game, with a `LispBudgetError`. The host mirrors the
+number (`FRAME_STEPS_BUDGET`) and sets the DSL's root budget to it, but
+the per-frame door is the public Scheme one — nothing reaches into
+the interpreter's internals.
 
 The test that pins the shape — a long session must outlive the old per-form
 budget many times over, and the detector must still fire on a real endless
@@ -172,8 +174,8 @@ platform, and platforms are earned, not micro-tuned.
 3. Batch crossings of the boundary — once per frame, not per fact.
 4. Make quiet frames provably cheap (the dirty flag + `view-busy?`).
 5. Prefer in-place-on-a-copy (vectors) over rebuilding (lists) in hot math.
-6. Keep the step budget as a hang detector — per frame (reset it at the
-   frame boundary), never a session-length rubber stamp.
+6. Keep the step budget as a hang detector — per frame (wrap each frame in
+   `call-with-step-budget`), never a session-length rubber stamp.
 7. Clamp dt at the clock, so a stall costs frames, not a rerun of history.
 
 ## Exercises

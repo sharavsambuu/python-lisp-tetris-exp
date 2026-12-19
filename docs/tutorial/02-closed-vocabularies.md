@@ -55,7 +55,7 @@ way to say no means editing this declaration, and the compiler of every
 Every dispatch in the game is a `variant-match`:
 
 ```scheme
-(define (phase-playing? s)
+(define (playing? s)
   (variant-match (game-phase s)
     ((playing) #t)
     (else #f)))
@@ -88,7 +88,7 @@ and reaching it means the caller invented a command. The DSL's rule of thumb:
 An event is not just a tag; the facts a game announces carry their data:
 
 ```scheme
-(locked (falling-name p))     ; WHICH piece locked
+(locked (piece-kind p))     ; WHICH piece locked
 (cleared rows)                ; WHICH rows cleared — as row indices
 (dropped d)                   ; HOW FAR the piece fell
 (spawned name)
@@ -180,9 +180,8 @@ in the game is not one of the five — it is a composite:
 ```scheme
 ;; A match that is still going: the gate every live-match transition
 ;; shares. A won or over match is a result to read, not a world to steer.
-(define (phase-live? s)
-  (variant-match (game-phase s)
-    ...))
+(define (playing? state)
+  (and (playing? state) (game-active-piece state)))
 ```
 
 Every transition's first arrow (`falling`, in chapter 3) asks this one

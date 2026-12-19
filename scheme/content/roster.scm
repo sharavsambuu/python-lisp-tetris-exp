@@ -1,6 +1,6 @@
 ;;; content/roster.scm — (tetris roster)
 ;;;
-;;; The opponents, as content. A *persona* is a name, a title, and three
+;;; The opponents, as content. A *opponent* is a name, a title, and three
 ;;; knobs a duel can read: the planner's weight vector (its style — what
 ;;; it rewards and what it refuses to pay for), the speed knob (its
 ;;; strength — placements scored per frame; the conductor's search
@@ -23,9 +23,7 @@
           (srfi 89)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
           (tetris plan))
-  (export make-persona
-          persona?
-          persona-id
+  (export persona-id
           persona-name
           persona-title
           persona-weights
@@ -60,14 +58,14 @@
        (make-persona id: 'wall
                      name: "The Wall"
                      title: "waited for your mistake"
-                     weights: (weights 2.0 3.6 1.2 1.5 0.8 0.8)
+                     weights: (weights 2.0 3.6 1.2 1.5 0.8 roof: 0.8)
                      speed: 6
                      band: 0.10)
        ;; Fast and filthy: rows now, holes be damned, dig never.
        (make-persona id: 'blitz
                      name: "Blitz"
                      title: "does not dig, does not care"
-                     weights: (weights 1.4 1.6 0.5 0.4 2.8 0.6)
+                     weights: (weights 1.4 1.6 0.5 0.4 2.8 roof: 0.6)
                      speed: 12
                      band: 0.18)
        ;; The default weights, the slowest clock, the tightest leash —
@@ -75,14 +73,14 @@
        (make-persona id: 'scholar
                      name: "The Scholar"
                      title: "played the long game"
-                     weights: (weights 2.2 2.8 0.6 0.7 1.6 0.9)
+                     weights: (weights 2.2 2.8 0.6 0.7 1.6 roof: 0.9)
                      speed: 4
                      band: 0.06)
        ;; Whatever you bring, it returns — mid dials, mid clock.
        (make-persona id: 'mirror
                      name: "The Mirror"
                      title: "whatever you do, back at you"
-                     weights: (weights 2.0 2.6 0.8 0.8 2.0 0.8)
+                     weights: (weights 2.0 2.6 0.8 0.8 2.0 roof: 0.8)
                      speed: 9
                      band: 0.14)))
 

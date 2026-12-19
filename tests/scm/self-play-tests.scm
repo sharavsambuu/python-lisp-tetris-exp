@@ -31,10 +31,13 @@
 (load "content/campaign")
 (load "content/roster")
 
+(load "testkit")
+
 (import (scheme base)
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
         (srfi 26)
         (srfi 88)
+        (srfi 158)
         (tetris result)
         (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris plan)
         (tetris telemetry) (tetris director)
@@ -45,16 +48,17 @@
         (tetris roster)
         (tetris campaign))
 
+;; The kit's sugar: a check is `test-equal`-backed, an assertion is
+;; `test-assert`-backed; the label is the checked form.
 (define-syntax check
   (syntax-rules ()
     ((_ expr expected)
-     (let ((actual expr) (wanted expected))
-       (if (equal? actual wanted)
-           #t
-           (error "check failed" 'expr actual wanted))))))
+     (tk-check-equal! 'expr (lambda () expr) expected))))
 
 (define (assert msg ok)
-  (if ok #t (error "assert failed" msg)))
+  (tk-assert-true! msg (lambda () ok)))
+
+(tk-reset!)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  one planner-driven lock                                               ;;
@@ -65,17 +69,17 @@
 ;; same search with each opponent's style. A match that is over is not
 ;; driven. `drive-one` is the baseline style.
 (define (drive-with ws s)
-  (if (not (phase-playing? s))
+  (if (not (playing? s))
       s
-      (let* ((p (game-active s))
-             (name (falling-name p))
+      (let* ((p (game-active-piece s))
+             (name (piece-kind p))
              (hts (column-heights (game-board s)))
              (best
               (let scan ((x 0) (rot 0) (bx 3) (brot 0) (bscore -1000000))
                 (cond ((>= rot 4) (list bx brot))
                       ((>= x 10) (scan 0 (+ rot 1) bx brot bscore))
                       (else
-                       (let ((ly (landing-y-at s x rot)))
+                       (let ((ly (landing-row-at s x rot)))
                          (if (not ly)
                              (scan (+ x 1) rot bx brot bscore)
                              (let ((score (placement-score
@@ -93,15 +97,15 @@
              ;; forever. Out of fuel, slam from wherever the piece got.
              (steered
               (let drive ((st s) (fuel 40))
-                (let ((pp (game-active st)))
+                (let ((pp (game-active-piece st)))
                   (cond ((= fuel 0) st)
-                        ((not (= (falling-rot pp) brot))
+                        ((not (= (piece-rot pp) brot))
                          (drive (result-unwrap-or (apply-command st (rotate-cw)) st)
                                 (- fuel 1)))
-                        ((< (falling-x pp) bx)
+                        ((< (piece-x pp) bx)
                          (drive (result-unwrap-or (apply-command st (right)) st)
                                 (- fuel 1)))
-                        ((> (falling-x pp) bx)
+                        ((> (piece-x pp) bx)
                          (drive (result-unwrap-or (apply-command st (left)) st)
                                 (- fuel 1)))
                         (else st))))))
@@ -140,16 +144,30 @@
     (if (null? facts)
         n
         (variant-match (car facts)
-          ((cleared rows) (scan (cdr facts) (+ n (length rows))))
+          ((cleared rows _) (scan (cdr facts) (+ n (length rows))))
           (else (scan (cdr facts) n))))))
 
+;; The seeded match as a generator: the starting game, then each
+;; planner-driven lock, lazily — the caller takes the prefix it needs
+;; with `gtake`, no hand-rolled loop and no counter to get wrong.
+(define (lock-stream ws s)
+  (make-coroutine-generator
+   (lambda (yield)
+     (let loop ((st s))
+       (yield st)
+       (loop (drive-with ws st))))))
+
+;; The state after `n` locks: the n-th value of the stream (0 = the seed).
+(define (state-after ws seed n)
+  (let ((states (generator->list (gtake (lock-stream ws (started-game seed: seed))
+                                        (+ n 1)))))
+    (list-ref states n)))
+
 (define (style-report ws seed locks)
-  (let loop ((s (fresh-game seed: seed)) (i 0))
-    (if (>= i locks)
-        (list (journal-attack (attack-table-for 'marathon) s)
-              (board-holes (game-board s))
-              (rows-cleared s))
-        (loop (drive-with ws s) (+ i 1)))))
+  (let ((s (state-after ws seed locks)))
+    (list (journal-attack (attack-table-for 'marathon) s)
+          (board-holes (game-board s))
+          (rows-cleared s))))
 
 ;; The style claim, measured in aggregate. One seed at twenty locks is a
 ;; coin flip the roof term already flipped once (wall 4 holes, blitz 4);
@@ -158,14 +176,14 @@
 ;; stack completes more rows. Totals, not ratios — a 2x claim on a
 ;; handful of holes is seed luck wearing a lab coat.
 (define (style-sweep ws)
-  (let loop ((seeds '(71 72 73)) (acc '(0 0 0)))
-    (if (null? seeds)
-        acc
-        (let ((r (style-report ws (car seeds) 40)))
-          (loop (cdr seeds)
-                (list (+ (car acc) (car r))
-                      (+ (cadr acc) (cadr r))
-                      (+ (caddr acc) (caddr r))))))))
+  (generator-fold
+   (lambda (seed acc)
+     (let ((r (style-report ws seed 40)))
+       (list (+ (car acc) (car r))
+             (+ (cadr acc) (cadr r))
+             (+ (caddr acc) (caddr r)))))
+   '(0 0 0)
+   (list->generator '(71 72 73))))
 
 (define *wall-sweep* (style-sweep (persona-weights (persona-by-id 'wall))))
 (define *blitz-sweep* (style-sweep (persona-weights (persona-by-id 'blitz))))
@@ -183,17 +201,27 @@
 ;; the attack table, attacks cancel, garbage lands, and the first top-out
 ;; ends it. Run twice under the same seeds: the same fight, the same
 ;; winner. The test needs no mocks, because there is nothing to mock.
-(define (self-play-with ws-l ws-r seed-l seed-r)
-  (let loop ((d (make-duel (fresh-game seed: seed-l) (fresh-game seed: seed-r)))
-             (i 0))
-    (cond ((duel-over? d) d)
-          ((> i 400) (error "the duel never ended"))
-          (else
+;; The duel's rounds as a generator: the starting duel, then one exchange
+;; per round — the first round that is over is the fight's end.
+(define (duel-rounds ws-l ws-r d)
+  (make-coroutine-generator
+   (lambda (yield)
+     (let loop ((d d))
+       (yield d)
+       (if (not (duel-over? d))
            (loop (duel-exchange
                   (duel-with-right
                    (duel-with-left d (drive-with ws-l (duel-left d)))
-                   (drive-with ws-r (duel-right d))))
-                 (+ i 1))))))
+                   (drive-with ws-r (duel-right d))))))))))
+
+(define (self-play-with ws-l ws-r seed-l seed-r)
+  (let ((decided
+         (generator-find duel-over?
+                         (gtake (duel-rounds ws-l ws-r
+                                             (make-duel (started-game seed: seed-l)
+                                                        (started-game seed: seed-r)))
+                                401))))
+    (if decided decided (error "the duel never ended"))))
 
 (define (self-play seed-l seed-r)
   (self-play-with (weights 2.0 2.5 0.5 0.6 1.0)
@@ -206,8 +234,8 @@
        (winner (if (eq? (duel-winner d1) 'left) duel-left duel-right)))
   (check (duel-winner d1) (duel-winner d2))
   (assert "the winner is a side" (memq (duel-winner d1) '(left right)))
-  (assert "the loser topped out" (phase-over? (loser d1)))
-  (assert "the winner still stands" (phase-playing? (winner d1)))
+  (assert "the loser topped out" (over? (loser d1)))
+  (assert "the winner still stands" (playing? (winner d1)))
   (assert "the fight was a fight"
           (> (+ (length (board-cells (game-board (duel-left d1))))
                 (length (board-cells (game-board (duel-right d1)))))
@@ -239,5 +267,4 @@
                                       67 68))))
   (assert "the mirror's meeting is decided" (memq w '(left right))))
 
-(display "all self-play tests passed")
-(newline)
+(tk-report! "self-play")

@@ -173,21 +173,21 @@ Every field you do not name is carried over unchanged. This is the poor man's
 record update, and it has a property fancy lens libraries would add: **there
 is exactly one place a field is written.**
 
-The lens composes into constructors. `fresh-game` — what the conductor boots
+The lens composes into constructors. `started-game` — what the conductor boots
 into and what the tests use to skip the title screen — is three `game-with`
 calls deep:
 
 ```scheme
 ;; A game that is already falling: what the conductor boots into, and what
 ;; the tests use to skip the title screen.
-(define (fresh-game . args)
+(define (started-game . args)
   (let ((g (apply new-game args)))
     (let-values (((piece bag) (bag-next (game-bag g))))
       (let* ((name piece)
-             (p (make-falling name (spawn-x-for name) spawn-y 0)))
+             (p (make-piece name (spawn-x-for name) spawn-y 0)))
         (game-with (game-with g
                               phase: (playing)
-                              active: p
+                              active-piece: p
                               bag: bag
                               journal: '())
                    journal: (list (spawned name)))))))

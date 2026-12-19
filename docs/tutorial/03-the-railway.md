@@ -61,14 +61,14 @@ The pipeline (`scheme/rules/pipeline.scm`) defines the transitions:
 ```scheme
 ;; Slide by (dx dy), or refuse on a wall.
 (define (try-shift state dx dy)
-  (let* ((p (game-active state))
-         (nx (+ dx (falling-x p)))
-         (ny (+ dy (falling-y p))))
-    (if (fits-at? state (falling-name p) (falling-rot p) nx ny)
+  (let* ((p (game-active-piece state))
+         (nx (+ dx (piece-x p)))
+         (ny (+ dy (piece-y p))))
+    (if (fits-at? state (piece-kind p) (piece-rot p) nx ny)
         (ok (with-event
              (game-with state
-                        active: (make-falling (falling-name p) nx ny
-                                              (falling-rot p)))
+                        active-piece: (make-piece (piece-kind p) nx ny
+                                              (piece-rot p)))
              (moved)))
         (err (wall)))))
 ```
@@ -79,7 +79,7 @@ on every movement track:
 
 ```scheme
 (define (falling state)
-  (if (and (phase-playing? state) (game-active state))
+  (if (and (playing? state) (game-active-piece state))
       (ok state)
       (err (inactive))))
 ```
@@ -135,7 +135,7 @@ ask whether the mode just won:
 
 ```scheme
 (define (lock-and-spawn state)
-  ((>=> lock-active (>=> spawn-piece check-victory)) state))
+  ((>=> lock-active (>=> spawn-piece announce-victory)) state))
 ```
 
 Locking *then* spawning *then* checking victory, with nothing in between, is
@@ -155,10 +155,10 @@ that fits is the turn, and running out of nudges is a plain `(err (wall))`:
     (if (null? ks)
         (err (wall))
         (let* ((k (car ks))
-               (nx (+ (falling-x p) (car k)))
-               (ny (+ (falling-y p) (cdr k))))
+               (nx (+ (piece-x p) (car k)))
+               (ny (+ (piece-y p) (cdr k))))
           (if (fits-at? state name to nx ny)
-              (ok (with-event (game-with state active: (make-falling name nx ny to))
+              (ok (with-event (game-with state active-piece: (make-piece name nx ny to))
                               (rotated)))
               (loop (cdr ks)))))))
 ```
@@ -223,14 +223,14 @@ Time is just another caller:
 ;; whose wage is the row? A press is loud and paid; a held key's repeat is
 ;; quiet and paid; gravity is neither.
 (define (fall-by-one state loud? paid?)
-  (let* ((p (game-active state))
-         (ny (+ (falling-y p) 1)))
-    (if (fits-at? state (falling-name p) (falling-rot p)
-                  (falling-x p) ny)
+  (let* ((p (game-active-piece state))
+         (ny (+ (piece-y p) 1)))
+    (if (fits-at? state (piece-kind p) (piece-rot p)
+                  (piece-x p) ny)
         (let ((s* (game-with state
-                             active: (make-falling (falling-name p)
-                                                   (falling-x p) ny
-                                                   (falling-rot p))
+                             active-piece: (make-piece (piece-kind p)
+                                                   (piece-x p) ny
+                                                   (piece-rot p))
                              score: (+ (game-score state)
                                        (if paid?
                                            (policy-soft-row (policy-of state))
@@ -265,7 +265,7 @@ directly:
   (let ((d (drop-distance state)))
     (if (= d 0)
         (lock-and-spawn state)
-        (result-bind (fall-n state d 'hard) lock-and-spawn))))
+        (result-bind (fall-rows state d 'hard) lock-and-spawn))))
 ```
 
 `result-bind` here is do-notation by hand: "run the fall; on success, feed
@@ -276,7 +276,7 @@ itself, written as three labeled steps:
 ```scheme
 (result-do (locked-s <- (lock-active state))
            (spawned-s <- (spawn-piece locked-s))
-           (check-victory spawned-s))
+           (announce-victory spawned-s))
 ```
 
 — which is *exactly* `lock-and-spawn`'s fish composition, one short-circuit,

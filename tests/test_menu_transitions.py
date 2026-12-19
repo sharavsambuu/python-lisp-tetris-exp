@@ -15,7 +15,7 @@
 #
 # The reason this file exists: a finished session is a *decision point* whose
 # keys flow through `result-step!` → `play-key!` — a different door than the
-# live match's `apply-events`. A regression there (the ESC-after-game-over
+# live match's `apply-events!`. A regression there (the ESC-after-game-over
 # report) is invisible to a harness that only tests RETURN.
 
 import os
@@ -89,19 +89,19 @@ def pump(env, keys):
 
 
 def screen(env):
-    return run("*screen*", env)
+    return run("*current-screen*", env)
 
 
 def title_goto(env, row):
     """Walk the title cursor to the row whose value is `row`.
 
-    The menus are values: `(car (menu-selected *menu*))` answers the door
+    The menus are values: `(car (menu-selected *current-menu*))` answers the door
     ('campaign, 'versus, 'free-play, 'language, 'quit), so a test names the
     row it wants instead of counting downs — a new campaign row is a new
     row, not a broken traversal.
     """
-    for _ in range(int(run("(menu-count *menu*)", env))):
-        if str(run("(car (menu-selected *menu*))", env)) == row:
+    for _ in range(int(run("(menu-count *current-menu*)", env))):
+        if str(run("(car (menu-selected *current-menu*))", env)) == row:
             return
         press(env, "down")
         step(env)
@@ -109,7 +109,7 @@ def title_goto(env, row):
 
 
 def phase(env):
-    return str(run("(game-phase *st*)", env))
+    return str(run("(game-phase *game*)", env))
 
 
 def start_match(env, mode="marathon", options="'()"):
@@ -220,14 +220,14 @@ def test_r_after_game_over_starts_a_fresh_match(env):
 def test_escape_after_a_won_match_returns_to_title(env):
     """A victory is the other terminal phase — same decision point."""
     start_match(env, "sprint", "'((target-lines 1))")
-    run("(set! *st* (game-with *st* phase: (won)))", env)
+    run("(set! *game* (game-with *game* phase: (won)))", env)
     pump(env, ["escape"])
     assert screen(env) == "title", "ESC after a victory did not reach the title"
 
 
 def test_return_after_a_won_free_match_returns_to_title(env):
     start_match(env, "sprint", "'((target-lines 1))")
-    run("(set! *st* (game-with *st* phase: (won)))", env)
+    run("(set! *game* (game-with *game* phase: (won)))", env)
     pump(env, ["return"])
     assert screen(env) == "title", "RETURN after a victory did not reach the title"
 
@@ -236,20 +236,20 @@ def test_leaving_a_match_owes_the_menu_a_paint(env):
     """The dirty-flag handshake, through the real pump.
 
     The regression: the leaving frame repainted the old screen and cleared
-    *dirty*, so the title never painted — *screen* said 'title while the
+    *repaint-needed?*, so the title never painted — *current-screen* said 'title while the
     window still showed GAME OVER. This host records no draw log, but the
     handshake is observable: the leaving frame must leave the paint owed,
     and the menu's frame must pay it.
     """
     start_match(env, "sprint", "'((target-lines 1))")
-    run("(set! *st* (game-with *st* phase: (won)))", env)
+    run("(set! *game* (game-with *game* phase: (won)))", env)
     step(env)                            # the result paints once
     press(env, "escape")
     step(env)                            # the leaving frame
     assert screen(env) == "title"
-    assert run("*dirty*", env), "the leaving frame spent the menu's paint"
+    assert run("*repaint-needed?*", env), "the leaving frame spent the menu's paint"
     step(env)                            # the menu's frame
-    assert not run("*dirty*", env), "the menu never paid the paint it owed"
+    assert not run("*repaint-needed?*", env), "the menu never paid the paint it owed"
 
 
 def test_effects_do_not_follow_the_next_match(env):
@@ -261,7 +261,7 @@ def test_effects_do_not_follow_the_next_match(env):
     assert screen(env) == "title"
     assert run("*flash-ms*", env) == 0, "the flash followed us to the title"
     start_match(env)
-    assert run("*beam-ms*", env) == 0, "the old beam survived into a new match"
+    assert run("*clear-beam-ms*", env) == 0, "the old beam survived into a new match"
 
 
 def test_q_quits_from_a_paused_match(env):
@@ -302,18 +302,18 @@ def test_shell_survives_a_full_session_round_trip(env):
 def test_r_after_a_won_match_starts_a_fresh_match(env):
     """The replay is the same recipe, from the same origin."""
     start_match(env, "sprint", "'((target-lines 1))")
-    run("(set! *st* (game-with *st* phase: (won)))", env)
+    run("(set! *game* (game-with *game* phase: (won)))", env)
     pump(env, ["r"])
     assert screen(env) == "play", "R after a victory did not restart"
     assert "playing" in phase(env), "the replayed match is not live"
-    assert run("(config-target-lines (game-config *st*))", env) == 1, \
+    assert run("(config-target-lines (game-config *game*))", env) == 1, \
         "the replay lost its recipe"
 
 
 def test_return_on_a_won_campaign_rung_starts_the_next_challenge(env):
     pump(env, ["return", "return"])              # title → ladder → first rung
     assert screen(env) == "play"
-    run("(set! *st* (game-with *st* phase: (won)))", env)
+    run("(set! *game* (game-with *game* phase: (won)))", env)
     pump(env, ["return"])
     assert screen(env) == "play", "a won rung's RETURN did not start the next challenge"
     assert "playing" in phase(env)
@@ -322,7 +322,7 @@ def test_return_on_a_won_campaign_rung_starts_the_next_challenge(env):
 def test_escape_from_a_won_campaign_rung_returns_to_title(env):
     pump(env, ["return", "return"])
     assert screen(env) == "play"
-    run("(set! *st* (game-with *st* phase: (won)))", env)
+    run("(set! *game* (game-with *game* phase: (won)))", env)
     pump(env, ["escape"])
     assert screen(env) == "title", "ESC on a won campaign rung did not go back"
 

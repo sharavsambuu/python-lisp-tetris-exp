@@ -14,14 +14,13 @@
   (import (scheme base)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each)) (tetris geometry))
   (export make-board
-          board?
-          board-copy
           board-ref
           cell-free?
           cells-fit?
           board-place
           full-rows
           board-clear
+          garbage-row
           board-raise
           column-heights
           board-cells
@@ -37,10 +36,6 @@
       ;; `board-copy`, but the fresh value starts honest.
       (vector-map (lambda (_) (empty-row))
                   (make-vector matrix-height #f)))
-
-    (define (board? v)
-      (and (vector? v)
-           (= (vector-length v) matrix-height)))
 
     ;; A new board sharing nothing: every row is copied too, so a placement
     ;; can never leak into a previous snapshot.
@@ -92,25 +87,32 @@
 
     ;; The board with every full row collapsed away and empty rows added on
     ;; top. Answers two values: the new board, and how many rows went.
-    (define (board-clear b)
-      (let* ((full (full-rows b))
-             (n (length full))
-             (keep
-              (fold (lambda (row acc)
-                      (if (every (lambda (cell) (not (eq? cell #f)))
-                                 (vector->list row))
+    ;;
+    ;; `rows` may be passed when the caller already knows them (the lock
+    ;; path computes `full-rows` for the journal): the row scan runs once,
+    ;; and a board with no full rows comes back as the SAME value (`eq?`) —
+    ;; no allocation for a sterile lock.
+    (define (board-clear b . maybe-rows)
+      (let* ((full (if (null? maybe-rows) (full-rows b) (car maybe-rows)))
+             (n (length full)))
+        (if (= n 0)
+            (values b 0)
+            (let* ((keep
+                    (let loop ((i 0) (ys (vector->list b)) (acc '()))
+                      (if (null? ys)
                           acc
-                          (cons row acc)))
-                    '()
-                    (vector->list b)))
-             (fresh (make-board)))
-        (let loop ((rows keep) (i (- matrix-height 1)))
-          (if (null? rows)
-              #t
-              (begin
-                (vector-set! fresh i (car rows))
-                (loop (cdr rows) (- i 1)))))
-        (values fresh n)))
+                          (loop (+ i 1) (cdr ys)
+                                (if (memv i full)
+                                    acc
+                                    (cons (car ys) acc))))))
+                   (fresh (make-board)))
+              (let loop ((rows* keep) (i (- matrix-height 1)))
+                (if (null? rows*)
+                    #t
+                    (begin
+                      (vector-set! fresh i (car rows*))
+                      (loop (cdr rows*) (- i 1)))))
+              (values fresh n)))))
 
     ;; A row of garbage: every column inked, one hole at `hole`. The 'g
     ;; name is the settled garbage cell every reader already speaks — the
@@ -151,10 +153,8 @@
                       (begin
                         ;; The first settled cell seen from the top is the
                         ;; column's height; later (lower) ones leave it be.
-                        (if (and (not (eq? (board-ref b x y) #f))
-                                 (= (vector-ref heights x) 0))
-                            (vector-set! heights x (- matrix-height y))
-                            #f)
+                        (when (and (not (eq? (board-ref b x y) #f))
+                                 (= (vector-ref heights x) 0)) (vector-set! heights x (- matrix-height y)))
                         (loop-x (+ x 1)))))
                 (loop-y (+ y 1)))))
         heights))

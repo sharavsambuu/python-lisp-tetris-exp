@@ -123,7 +123,7 @@ stack of *prices*, each one a function you can test alone:
 ```scheme
 (base      (scale-points (clear-points n (game-level s1))
                          (policy-clear-mult pol)))
-(awarded   (if (game-b2b s1)
+(awarded   (if (game-back-to-back? s1)
                (quotient (* base (policy-b2b-halves pol)) 2)
                base))
 (bonus     (scale-points (combo-bonus (game-combo s1) (game-level s1))
@@ -205,7 +205,7 @@ the first pays nothing and says nothing:
         (if (>= (game-combo s3) 2)
             (list (combo (game-combo s3)))
             '())
-        (if (and (is-b2b? n) (not (game-b2b s1)))
+        (if (and (is-b2b? n) (not (game-back-to-back? s1)))
             (list (b2b))
             '()))
 ```
@@ -231,17 +231,17 @@ fact, three consumers — and the rules never know any of them exist.
 Each mode owns its victory, and the dispatch is a pure function of data:
 
 ```scheme
-(define (victory? game-lines game-clock board config)
+(define (victory? game-lines game-elapsed-ms board config)
   (variant-match (config-mode config)
     ((sprint) (>= game-lines (config-target-lines config)))
-    ((ultra)  (>= game-clock (clock-limit config)))
+    ((ultra)  (>= game-elapsed-ms (clock-limit config)))
     ((cheese) (= (garbage-count board) 0))
     (else #f)))
 ```
 
 No phase change happens here — this function only *answers*. The phase
 change lives in the pipeline, at the one place the answer can be true:
-`lock-and-spawn` is `lock-active >=> spawn-piece >=> check-victory` —
+`lock-and-spawn` is `lock-active >=> spawn-piece >=> announce-victory` —
 locking *then* spawning *then* asking means a top-out and a victory are
 honest (a spawn that does not fit is the over phase, announced in the
 journal like any other fact). A victory check bolted into the lock arrow

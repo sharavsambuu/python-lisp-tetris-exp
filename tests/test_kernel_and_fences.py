@@ -116,6 +116,213 @@ def test_kernel_budget_caps_lookahead_candidates():
     assert res is not False and len(res) == 3
 
 
+def test_kernel_weights_tuple_reads_sequence_and_record():
+    """Production passes a six-element list; a shslisp Record carries its
+    dials as a positional ``fields`` list (the old dict branch raised)."""
+    class FakeRecord:
+        def __init__(self, fields):
+            self.fields = fields
+
+    ws = (1.0, 5.0, 1.0, 1.0, 2.0, 0.0)
+    assert ai_kernel._weights_tuple(list(ws)) == ws
+    assert ai_kernel._weights_tuple(FakeRecord(list(ws))) == ws
+    assert ai_kernel._weights_tuple(FakeRecord(list(ws[:5]))) == ws
+    grid = _board_with_well(well_col=4)
+    assert host_best_placement(grid, "o", 0, "i", False, True,
+                               FakeRecord(list(ws)), 0) == [0, 0, True]
+
+
+def test_kernel_budget_zero_prices_no_futures(monkeypatch):
+    """A budget of 0 is a real cap: the lookahead prices nothing, and the
+    answer is the 1-ply best. `max(1, budget)` used to price one future at
+    budget 0 — harmless to the answer (the first candidate keeps its own
+    slot) but a wasted future on every call."""
+    grid = _board_with_well(well_col=4)
+    calls = {"n": 0}
+    real = ai_kernel._raised_profile
+
+    def counting(heights, shape, x, ly):
+        calls["n"] += 1
+        return real(heights, shape, x, ly)
+
+    monkeypatch.setattr(ai_kernel, "_raised_profile", counting)
+
+    one_ply = host_best_placement(grid, "t", 0, "o", False, False, WS6, 0)
+    calls["n"] = 0
+    zero = host_best_placement(grid, "t", 0, "o", False, False, WS6, 2, budget=0)
+    sweep_only = calls["n"]
+    assert zero == one_ply
+
+    calls["n"] = 0
+    host_best_placement(grid, "t", 0, "o", False, False, WS6, 2, budget=1)
+    assert calls["n"] > sweep_only, "a budget of 1 must price a future"
+
+
+def test_kernel_landing_refuses_a_pocket_under_an_overhang():
+    """A piece standing in a pocket under an overhang: the column profile
+    puts the landing on top of the overhang (above the piece), so the
+    kernel refuses it — the Scheme `landing-row/from-heights` answers #f there."""
+    grid = _cavity_board()
+    heights = ai_kernel._column_heights(grid)
+    assert heights[4] == 13 and heights[5] == 13
+    o_shape = ai_kernel._ROTATIONS["o"][0]
+    assert ai_kernel._shape_fits_at(grid, o_shape, 4, 8)
+    assert ai_kernel._landing_row_hts(o_shape, 4, 8, heights) == -1
+    # The sweep at oy=8 skips the pocket placement; at oy=0 it rests on
+    # top of the overhang (row 5) — the same answer Scheme gives.
+    at_pocket = ai_kernel._sweep_1ply(grid, heights, "o", 8, WS6)
+    assert (4, 0) not in {(x, rot) for _, x, rot, _ in at_pocket}
+    at_spawn = ai_kernel._sweep_1ply(grid, heights, "o", 0, WS6)
+    assert any(x == 4 and rot == 0 and ly == 5 for _, x, rot, ly in at_spawn)
+
+
+def _jagged_board():
+    heights = [3, 3, 5, 2, 4, 4, 1, 2, 2, 3]
+    grid = _empty_board()
+    for x, h in enumerate(heights):
+        for y in range(20 - h, 20):
+            grid[y][x] = True
+    grid[15][5] = False  # a buried hole under the surface at x=5
+    return grid
+
+
+def _cavity_board():
+    grid = _empty_board()
+    for y in (7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19):
+        grid[y][4] = True
+        grid[y][5] = True
+    return grid
+
+
+def _cheese_board():
+    grid = _empty_board()
+    for y in (18, 19):
+        for x in range(10):
+            grid[y][x] = True
+    grid[18][4] = False
+    grid[19][7] = False
+    return grid
+
+
+def _scheme_board_literal(grid):
+    rows = ["(vector " + " ".join("'i" if c else "#f" for c in row) + ")"
+            for row in grid]
+    return "(vector " + " ".join(rows) + ")"
+
+
+def _scheme_rules_env(include_ai=False):
+    env = make_env(search_paths=[SCHEME])
+    for rel in (
+        "core/rop.scm",
+        "domain/geometry.scm",
+        "domain/board.scm",
+        "domain/bag.scm",
+        "domain/modes.scm",
+        "domain/game.scm",
+        "domain/plan.scm",
+        "domain/telemetry.scm",
+        "domain/director.scm",
+        "rules/commands.scm",
+        "rules/kicks.scm",
+        "rules/scoring.scm",
+        "policies/gravity.scm",
+        "rules/pipeline.scm",
+        "versus/duel.scm",
+        "content/campaign.scm",
+        "content/roster.scm",
+        "content/locale.scm",
+    ):
+        load_lisp(env, SCHEME / rel)
+    if include_ai:
+        load_lisp(env, SCHEME / "conductor" / "ai.scm")
+    run("(import (tetris result) (tetris geometry) (tetris board) (tetris game)"
+        " (tetris modes) (tetris rules) (tetris plan))", env=env)
+    return env
+
+
+def test_kernel_parity_sweep_all_pieces_rotations_boards():
+    """All seven pieces × four rotations over five boards: every fitted
+    placement agrees in both implementations (landing row and score), and
+    both refuse the same placements. The cavity's pocket is the case that
+    used to disagree: the kernel refused it, Scheme answered a row above
+    the piece."""
+    env = _scheme_rules_env()
+    ws_literal = " ".join(repr(float(w)) for w in WS6)
+    run(f"(define ws (weights {ws_literal}))", env=env)
+    run("""
+(define (sweep name oy)
+  (let loop ((rot 0) (acc '()))
+    (if (>= rot 4)
+        (reverse acc)
+        (loop (+ rot 1)
+              (append (reverse
+                       (let xl ((x 0) (xs '()))
+                         (if (>= x 10)
+                             xs
+                             (let* ((shape (piece-cells name rot))
+                                    (ly (if (shape-fits-at? b shape x oy)
+                                            (landing-row/from-heights shape x oy hts rows: 20)
+                                            #f)))
+                               (xl (+ x 1)
+                                   (if ly
+                                       (cons (list x rot ly
+                                                   (placement-score ws hts shape x ly 20))
+                                             xs)
+                                       xs))))))
+                      acc)))))
+""", env=env)
+    boards = {
+        "empty": _empty_board(),
+        "well": _board_with_well(),
+        "jagged": _jagged_board(),
+        "cavity": _cavity_board(),
+        "cheese": _cheese_board(),
+    }
+    for bname, grid in boards.items():
+        heights = ai_kernel._column_heights(grid)
+        run(f"(define b {_scheme_board_literal(grid)})", env=env)
+        run("(define hts (vector " + " ".join(str(h) for h in heights) + "))", env=env)
+        for name in ai_kernel._ROTATIONS:
+            for oy in ((0, 8) if bname == "cavity" else (0,)):
+                scheme = run(f"(sweep '{name} {oy})", env=env)
+                kernel = ai_kernel._sweep_1ply(grid, heights, name, oy, WS6)
+                got = {(int(x), int(rot)): (int(ly), float(sc))
+                       for sc, x, rot, ly in kernel}
+                want = {(int(x), int(rot)): (int(ly), float(sc))
+                        for x, rot, ly, sc in scheme}
+                assert set(got) == set(want), (
+                    f"{bname}/{name}/oy={oy}: placements differ — "
+                    f"kernel-only {sorted(set(got) - set(want))}, "
+                    f"scheme-only {sorted(set(want) - set(got))}")
+                for key, (kly, ksc) in got.items():
+                    sly, ssc = want[key]
+                    assert kly == sly, (
+                        f"{bname}/{name}/{key}: landing {kly} != {sly}")
+                    assert ksc == pytest.approx(ssc, abs=1e-9), (
+                        f"{bname}/{name}/{key}: score {ksc} != {ssc}")
+
+
+def test_hold_probe_parity_between_kernel_and_scheme():
+    """The hold gate's two numbers — the current piece's best sampled score
+    and the alternate's — agree between the kernel's `_sweep_1ply` (xs =
+    2, 5, 7) and Scheme's `best-one-ply-score` on the same board."""
+    grid = _board_with_well(well_col=4)
+    heights = ai_kernel._column_heights(grid)
+    env = _scheme_rules_env(include_ai=True)
+    ws_literal = " ".join(repr(float(w)) for w in WS6)
+    run(f"(define b {_scheme_board_literal(grid)})", env=env)
+    run("(define hts (vector " + " ".join(str(h) for h in heights) + "))", env=env)
+    run(f"(define ws (weights {ws_literal}))", env=env)
+    for name in ("o", "i", "t"):
+        kernel = ai_kernel._sweep_1ply(grid, heights, name, 0, WS6, xs=(2, 5, 7))
+        scheme_best = run(f"(best-one-ply-score b hts 20 '{name} ws)", env=env)
+        if not kernel:
+            assert scheme_best is False
+        else:
+            assert float(scheme_best) == pytest.approx(
+                max(item[0] for item in kernel), abs=1e-9)
+
+
 # --------------------------------------------------------------------- ;;
 #  Seam fences                                                            ;;
 # --------------------------------------------------------------------- ;;

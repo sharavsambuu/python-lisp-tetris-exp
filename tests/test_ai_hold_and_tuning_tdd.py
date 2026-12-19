@@ -1,4 +1,4 @@
-"""TDD tests: stronger AI roster tuning, lookahead-k=5, and AI hold."""
+"""TDD tests: stronger AI roster tuning, lookahead candidates, and AI hold."""
 
 from pathlib import Path
 
@@ -75,10 +75,10 @@ def test_t62_arcade_ai_uses_lookahead_and_evaluates_hold_without_crash():
     ]:
         load_lisp(env, SCHEME / rel)
 
-    assert run("*lookahead-k*", env=env) >= 2
+    assert run("*lookahead-candidates*", env=env) >= 2
     run("(import (tetris game) (tetris plan))", env=env)
-    run("(define g (fresh-game seed: 1))", env=env)
-    run("(search-reset! g (list 0 (falling-name (game-active g))))", env=env)
+    run("(define g (started-game seed: 1))", env=env)
+    run("(begin-search! g (list 0 (piece-kind (game-active-piece g))))", env=env)
     res = run("(ai-should-hold? g (weights 2.0 3.0 0.8 0.8 1.5 0.7) -9999.0)", env=env)
     assert res is True
 
@@ -98,7 +98,7 @@ def test_t63_python_host_ai_kernel_returns_valid_plan():
         load_lisp(env, SCHEME / rel)
 
     run("(import (tetris game) (tetris bag))", env=env)
-    run("(define g (fresh-game seed: 1))", env=env)
+    run("(define g (started-game seed: 1))", env=env)
     board = run("(game-board g)", env=env)
     nxt = run("(car (bag-peek (game-bag g) 1))", env=env)
     plan = host_best_placement(board, "t", 0, nxt, False, True, [2.0, 2.8, 0.6, 0.7, 1.6, 0.9], 2)

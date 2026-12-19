@@ -146,20 +146,20 @@ The DAS contract, end to end (`tests/scm/gameplay-tests.scm`):
 ;; contract, and it holds no matter which piece spawned (a wall would
 ;; clamp a naive "n columns" claim).
 (boot-into! 'marathon '())
-(let* ((x0 (falling-x (game-active *st*))))
+(let* ((x0 (piece-x (game-active-piece *game*))))
   (host-press! "left")            ; the press is this frame's event
   (host-clock! 16 8)              ; 8 frames = 128ms, inside the delay
   (host-run-frames! 8)
-  (let ((held-x (falling-x (game-active *st*))))
+  (let ((held-x (piece-x (game-active-piece *game*))))
     (tk-check "the press moved one column, and no repeat has fired"
               (- x0 held-x) 1)
     (host-clock! 16 4)            ; 4 more frames = 192ms on the clock
     (host-run-frames! 4)
     (tk-check "past the delay, the repeat fires"
-              (< (falling-x (game-active *st*)) held-x) #t)
+              (< (piece-x (game-active-piece *game*)) held-x) #t)
     (host-release! "left")
     (host-run-frames! 1)          ; the release takes its own frame
-    (tk-assert "the piece is still on the board" (game-active *st*))))
+    (tk-assert "the piece is still on the board" (game-active-piece *game*))))
 ```
 
 Notice what the test *doesn't* assert: "moved 3 columns." A wall would make
@@ -222,16 +222,16 @@ the precondition directly:
 ;; `drain-journal!` return value here repainted the screen and replayed
 ;; the victory every frame, machine-gun style.
 (boot-into! 'sprint '((target-lines 1)))
-(set! *st* (with-event (game-with *st* phase: (won)) (victory)))
+(set! *game* (with-event (game-with *game* phase: (won)) (victory)))
 (host-run-frames! 10)
 (tk-check "the victory is heard exactly once"
           (count (cut string=? "victory" <>) (host-sfx-names)) 1)
-(tk-assert "the result journal drained" (null? (game-journal *st*)))
+(tk-assert "the result journal drained" (null? (game-journal *game*)))
 ```
 
 Ten result frames; the victory must be heard exactly once. Before the fix
 this printed ten. The test is honest precisely because the state is forced:
-state is a value, so `(game-with *st* phase: (won))` is not a mock — it is
+state is a value, so `(game-with *game* phase: (won))` is not a mock — it is
 the real state, one fact short of drained. The same suite keeps forcing
 helpers for the other hard-to-reach states: `win-now!` (a victory with the
 recipe kept) and `play-until-over!` (slam pieces into the spawn column
@@ -240,7 +240,7 @@ until top-out — no steering, a fat clock, gravity fills the well).
 ## 9.6 Choosing the level
 
 With six suites in the drawer, the question is which one a new test
-belongs in. The answer is the *level* of the claim:
+belongs in. The answer is the *free-play-level* of the claim:
 
 | The claim is about… | The suite | Asserts against |
 |---|---|---|
@@ -248,7 +248,7 @@ belongs in. The answer is the *level* of the claim:
 | a whole-match simulation with no host (self-play, a style sweep) | `self-play-tests.scm` | duel outcomes, totals |
 | behavior a player would feel (DAS rhythm, a scoring chain, a won ladder) | `gameplay-tests.scm` | match state, phases, the sfx log |
 | what a screen paints and whether it fits | `ui-tests.scm` | the draw-call log |
-| which key goes to which screen | `shell-tests.scm` | `*screen*` and the phase after every key |
+| which key goes to which screen | `shell-tests.scm` | `*current-screen*` and the phase after every key |
 | that the draw calls *land* | `test_host_smoke.py` | real pixels, real process |
 | that a hot path *stays* fast | the benchmark guard (chapter 13) | wall-clock with justified bounds |
 

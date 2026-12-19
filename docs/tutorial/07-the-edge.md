@@ -91,9 +91,9 @@ with the real dt:
 (define *shake-px* 0.0)
 (define *flash-rgb* #f)
 (define *flash-ms* 0)
-(define *score-shown* 0)
-(define *beam-rows* '())
-(define *beam-ms* 0)
+(define *displayed-score* 0)
+(define *clear-beam-rows* '())
+(define *clear-beam-ms* 0)
 (define *hold-pulse-ms* 0)
 ```
 
@@ -104,11 +104,11 @@ timers down by dt, and eases the score ticker toward the real score:
 ;; The ticker chases the real score: an eighth of the gap per frame,
 ;; at least one, so a small gain still visibly rolls.
 (let ((target (game-score st)))
-  (cond ((> *score-shown* target) (set! *score-shown* target))
-        ((< *score-shown* target)
-         (set! *score-shown*
-               (min target (+ *score-shown*
-                              (max 1 (quotient (- target *score-shown*) 8))))))
+  (cond ((> *displayed-score* target) (set! *displayed-score* target))
+        ((< *displayed-score* target)
+         (set! *displayed-score*
+               (min target (+ *displayed-score*
+                              (max 1 (quotient (- target *displayed-score*) 8))))))
         (else #f)))
 ```
 
@@ -159,9 +159,9 @@ And the rail tells the loop when it still owes frames:
 ;; animation finishes even though "nothing happened" in the match.
 (define (view-busy? st)
   (or (> *flash-ms* 0)
-      (> *beam-ms* 0)
+      (> *clear-beam-ms* 0)
       (> *hold-pulse-ms* 0)
-      (not (= *score-shown* (game-score st)))
+      (not (= *displayed-score* (game-score st)))
       (danger-tint? st)))
 ```
 
@@ -228,7 +228,7 @@ escape calls `back!` — and `back!` is the whole navigation stack:
 
 ```scheme
 (define (back!)
-  (case *screen*
+  (case *current-screen*
     ((title) (quit!))
     (else (show-screen! 'title (title-menu)))))
 ```
@@ -244,7 +244,7 @@ Every polled event flows through one `dispatch-key!`:
 
 ```scheme
 (define (dispatch-key! key)
-  (case *screen*
+  (case *current-screen*
     ((title) (menu-key! key))
     ((campaign) (menu-key! key))
     ((mode) (menu-key! key))
@@ -268,7 +268,7 @@ the `case` is the checklist.
 1. Add a screen-flash when the level climbs: journal a `(level-up n)` fact,
    award `view-flash!` with the accent color in the award table, and assert on
    the fake host's `tint` log (chapter 9).
-2. The danger pulse breathes on `*fx-t*`. Make the hold panel's pulse breathe
+2. The danger pulse breathes on `*effect-seconds*`. Make the hold panel's pulse breathe
    on the same clock instead of a flat decay, and decide which reads better.
 3. `menu-move` wraps or clamps depending on its guard. Make the campaign
    ladder *not* wrap (a ladder has ends) and add the check to the UI tests.

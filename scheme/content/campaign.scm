@@ -1,18 +1,17 @@
 ;;; content/campaign.scm — (tetris campaign)
 ;;;
 ;;; Campaigns, levels and mode presets, as data. Content, not code: a
-;;; *challenge* is a named match recipe — a mode, the options a menu hands
-;;; straight to `new-game`, and a one-line goal. A *campaign* is an ordered
+;;; *current-challenge* is a named match recipe — a mode, the options a menu hands
+;;; straight to `new-game`, and a one-line goal. A *current-campaign* is an ordered
 ;;; ladder over those recipes. The shell (the conductor) walks them; nothing
 ;;; here knows a key, a screen, or the pipeline — so a new campaign, or a new
 ;;; "mode" (a challenge preset), is a diff to a list below and nothing else.
 ;;;
-;;; Progress is a hash table, not an alist: the done-set is asked once a
-;;; frame by the campaign screen (a checkmark per level), and a hash answer
-;;; is one step where an alist walk is a length. The session's best scores
-;;; live in one too. Both are *values* the conductor threads — `mark-done!`
-;;; mutates the table it is given, which is fine: progress is edge state,
-;;; not match state, and never enters the game record.
+;;; Progress is a pure alist (the done-set of level keys) and the session's
+;;; bests are another; both are *values* the conductor threads — `mark-done`
+;;; answers a new set the way `board-place` answers a new board. Progress is
+;;; edge state, not match state, and never enters the game record. (Any
+;;; hash tables live one layer up, in the conductor's edge scope.)
 
 (define-library (tetris campaign)
   (import (scheme base)
@@ -31,7 +30,6 @@
           campaign
           campaign-id
           campaign-title
-          campaign-description
           campaign-levels
           campaign-by-id
           campaigns
@@ -45,22 +43,16 @@
 
   (begin
     ;; A challenge is `(("id" …) ("title" …) ("mode" …) ("options" …) ("goal" …))`.
-    ;; The fields are read by accessors, so a challenge reads as the record
-    ;; it is.
-    (define (challenge id title mode options goal)
-      (list (list "id" id)
-            (list "title" title)
-            (list "mode" mode)
-            (list "options" options)
-            (list "goal" goal)))
-
-    (define (field c k) (cadr (assq k c)))
-
-    (define (challenge-id c) (field c "id"))
-    (define (challenge-title c) (field c "title"))
-    (define (challenge-mode c) (field c "mode"))
-    (define (challenge-options c) (field c "options"))
-    (define (challenge-goal c) (field c "goal"))
+    ;; A challenge is a record: the accessors are O(1) field reads (they
+    ;; used to be `assq` walks over an alist of string keys).
+    (define-record-type challenge-record
+      (challenge id title mode options goal)
+      challenge?
+      (id challenge-id)
+      (title challenge-title)
+      (mode challenge-mode)
+      (options challenge-options)
+      (goal challenge-goal))
 
 
     ;; One `(key value)` pair of the options alist `new-game` takes.
@@ -101,19 +93,15 @@
               ((string=? (challenge-id (car cs)) id) (car cs))
               (else (loop (cdr cs))))))
 
-    ;; A campaign is `(("id" …) ("title" …) ("description" …) ("levels" …))`,
-    ;; where `levels` is a list of challenges (not ids: the ladder is
-    ;; already resolved).
-    (define (campaign id title description levels)
-      (list (list "id" id)
-            (list "title" title)
-            (list "description" description)
-            (list "levels" levels)))
-
-    (define (campaign-id c) (field c "id"))
-    (define (campaign-title c) (field c "title"))
-    (define (campaign-description c) (field c "description"))
-    (define (campaign-levels c) (field c "levels"))
+    ;; A campaign is a record, where `levels` is a list of challenges (not
+    ;; ids: the ladder is already resolved).
+    (define-record-type campaign-record
+      (campaign id title description levels)
+      campaign?
+      (id campaign-id)
+      (title campaign-title)
+      (description campaign-description)
+      (levels campaign-levels))
 
     (define *campaigns*
       (list

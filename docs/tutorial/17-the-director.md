@@ -112,11 +112,11 @@ conductor, beside the AI's:
 ```scheme
 (define (direct! st)
   (let ((m (director-pace *director-config* (pressure st))))
-    (if (and (>= (- (game-clock st) *director-last*) *director-cooldown*)
-             (>= (abs (- m (game-pace st))) 0.05))
+    (if (and (>= (- (game-elapsed-ms st) *director-last-ms*) *director-cooldown*)
+             (>= (abs (- m (game-pace-multiplier st))) 0.05))
         (begin
-          (set! *director-last* (game-clock st))
-          (with-event (game-with st pace: m) (paced m)))
+          (set! *director-last-ms* (game-elapsed-ms st))
+          (with-event (game-with st pace-multiplier: m) (paced m)))
         st)))
 ```
 

@@ -205,7 +205,7 @@
 ;; once, so a good AI does not pay for the whole budget.
 (define (host-run-while-playing! n)
   (let loop ((i 0))
-    (if (and (< i n) (not *host-quit?*) (phase-playing? *st*))
+    (if (and (< i n) (not *host-quit?*) (playing? *game*))
         (begin (arcade-step!) (loop (+ i 1)))
         i)))
 

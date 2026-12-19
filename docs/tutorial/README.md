@@ -20,7 +20,7 @@ benchmark guard in chapter 13 — and the feel of chapters 14–16: a
 multiball element, a brick-combo popup, and a pitch-graded shatter. The
 exercises marked ⟡ are its steps; by the end you will have written a second,
 smaller game in this style, and every technique will be something you have
-*done*, not something you have *read*.
+*campaign-levels-won*, not something you have *read*.
 
 ### Part I — Foundations (how the two worlds meet)
 

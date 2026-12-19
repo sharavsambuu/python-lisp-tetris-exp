@@ -42,7 +42,7 @@ def test_t52_grounded_piece_waits_500ms_lock_delay_before_locking():
         """
         (import (tetris result) (tetris game) (tetris modes)
                 (tetris commands) (tetris rules))
-        (define g0 (journal-drained (fresh-game seed: 1 mode: 'marathon)))
+        (define g0 (journal-drained (started-game seed: 1 mode: 'marathon)))
         ;; Drop piece until it touches the floor (drop-distance == 0)
         (define g-floor
           (journal-drained

@@ -9,7 +9,7 @@
 ;;; The model is proportional with a dead band: while the pressure rides
 ;;; inside the band around the target, the director holds (pace 1 — the
 ;;; level's own curve, untouched). Outside the band, the error against the
-;;; target moves the pace: an empty board heats the pace up (below 1 — the
+;;; target moves the pace-multiplier: an empty board heats the pace up (below 1 — the
 ;;; well falls faster), a stacked board cools it down (above 1 — the well
 ;;; falls slower), and the pace clamps to a range the player can feel but
 ;;; not fear. The multiplier is `paced-interval`'s input (tetris gravity).
@@ -17,26 +17,30 @@
 (define-library (tetris director)
   (import (scheme base) (srfi 89))
   (export make-director
-          director-target
-          director-band
-          director-gain
           director-low-pace
           director-high-pace
-          pace-clamp
           director-pace
           make-leash
           leash-band
-          leash-gain
-          leash-pace-gain
           leash-low-throttle
           leash-high-throttle
-          leash-scale
           duel-gap
           closeness
           leash-throttle
           leash-pace)
 
   (begin
+    ;; The knobs as a record: the accessors are O(1) field reads (they used
+    ;; to be `assq` walks over an alist — five per pace step).
+    (define-record-type director-knobs
+      (make-director-knobs target band gain low-pace high-pace)
+      director-knobs?
+      (target director-target)
+      (band director-band)
+      (gain director-gain)
+      (low-pace director-low-pace)
+      (high-pace director-high-pace))
+
     ;; The knobs, as a value: the target pressure to hold, the half-width
     ;; of the hold band around it, how hard the error moves the pace, and
     ;; the pace range the player plays inside. Defaults are the shipped
@@ -46,17 +50,14 @@
                             (gain: gain 1.2)
                             (low-pace: low 0.5)
                             (high-pace: high 2.0))
-      (list (cons 'target target)
-            (cons 'band band)
-            (cons 'gain gain)
-            (cons 'low-pace low)
-            (cons 'high-pace high)))
-
-    (define (director-target d)    (cdr (assq 'target d)))
-    (define (director-band d)      (cdr (assq 'band d)))
-    (define (director-gain d)      (cdr (assq 'gain d)))
-    (define (director-low-pace d)  (cdr (assq 'low-pace d)))
-    (define (director-high-pace d) (cdr (assq 'high-pace d)))
+      ;; Nonsensical knobs are refused by name here, at the door.
+      (unless (and (real? band) (>= band 0))
+        (raise (list "director: band must be nonnegative" band)))
+      (unless (and (real? gain) (>= gain 0))
+        (raise (list "director: gain must be nonnegative" gain)))
+      (unless (and (real? low) (real? high) (< low high))
+        (raise (list "director: low-pace must be below high-pace" low high)))
+      (make-director-knobs target band gain low high))
 
     ;; The pace range is a hard contract: the director may bend the curve,
     ;; never leave the player's hands.
@@ -105,25 +106,35 @@
     ;; the damped second actuator; the throttles are the range the AI's
     ;; budget may swing in; the scale is how many lines-equivalent a
     ;; full blowout reads.
+    (define-record-type leash-knobs
+      (make-leash-knobs band gain pace-gain low high scale)
+      leash-knobs?
+      (band leash-band)
+      (gain leash-gain)
+      (pace-gain leash-pace-gain)
+      (low leash-low-throttle)
+      (high leash-high-throttle)
+      (scale leash-scale))
+
     (define* (make-leash (band: band 0.06)
                          (gain: gain 2.0)
                          (pace-gain: pace-gain 0.5)
                          (low-throttle: low 0.6)
                          (high-throttle: high 1.6)
                          (scale: scale 8))
-      (list (cons 'band band)
-            (cons 'gain gain)
-            (cons 'pace-gain pace-gain)
-            (cons 'low low)
-            (cons 'high high)
-            (cons 'scale scale)))
-
-    (define (leash-band l)           (cdr (assq 'band l)))
-    (define (leash-gain l)           (cdr (assq 'gain l)))
-    (define (leash-pace-gain l)      (cdr (assq 'pace-gain l)))
-    (define (leash-low-throttle l)   (cdr (assq 'low l)))
-    (define (leash-high-throttle l)  (cdr (assq 'high l)))
-    (define (leash-scale l)          (cdr (assq 'scale l)))
+      ;; The knobs the arithmetic divides by: a zero scale or a band of 1
+      ;; used to fail as a raw division-by-zero three calls later.
+      (unless (and (real? scale) (> scale 0))
+        (raise (list "leash: scale must be positive" scale)))
+      (unless (and (real? band) (>= band 0) (< band 1))
+        (raise (list "leash: band must be below 1" band)))
+      (unless (and (real? gain) (>= gain 0))
+        (raise (list "leash: gain must be nonnegative" gain)))
+      (unless (and (real? pace-gain) (>= pace-gain 0))
+        (raise (list "leash: pace-gain must be nonnegative" pace-gain)))
+      (unless (and (real? low) (real? high) (< low high))
+        (raise (list "leash: low-throttle must be below high-throttle" low high)))
+      (make-leash-knobs band gain pace-gain low high scale))
 
     ;; The probe, raw: a signed gap in lines-equivalent. Positive means
     ;; the LEFT side — the player — is ahead, so the AI is behind and
@@ -165,8 +176,4 @@
       ;; lengthens the gravity interval (tetris gravity's paced-interval),
       ;; so the pace actuator bends the other way from the throttle.
       (- 1 (* (leash-pace-gain l) (- throttle 1)))))
-
-
-
 )
-

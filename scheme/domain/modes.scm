@@ -1,6 +1,6 @@
 ;;; domain/modes.scm — (tetris modes)
 ;;;
-;;; The six ways to play, as data. A *mode* is a closed variant — the set of
+;;; The six ways to play, as data. A *free-play-mode* is a closed variant — the set of
 ;;; ways a match can be scored and won — and a *mode config* is the record a
 ;;; menu hands to `new-game`: which mode, where the level starts, what the
 ;;; target is. Nothing here knows a key, a screen, or the host; the conductor
@@ -19,11 +19,7 @@
           (srfi 89)
           (srfi 152)
           (tetris geometry) (tetris board) (tetris bag))
-  (export mode?
-          mode-names
-          mode-config?
-          make-mode-config
-          config-with
+  (export mode-names
           config-mode
           config-starting-level
           config-target-lines
@@ -87,7 +83,9 @@
       '((starting-level  (1 999))
         (target-lines    (1 999))
         (time-limit      (1 9999))
-        (cheese-rows     (0 20))))
+        ;; A dig needs at least one row: 0 garbage rows made `victory?`
+        ;; true on the first read — an instant win.
+        (cheese-rows     (1 20))))
 
     (define (option-setter k)
       (case k
@@ -143,26 +141,18 @@
         (if (null? opts)
             c
             (let ((opt (car opts)))
-              (if (not (and (pair? opt) (symbol? (car opt))))
+              (if (not (and (pair? opt)
+                            (symbol? (car opt))
+                            (pair? (cdr opt))
+                            (null? (cddr opt))))
                   (raise (list "mode option is not a (key value) pair" opt))
                   (loop (checked-option c (car opt) (cadr opt))
                         (cdr opts)))))))
 
-    ;; The label a menu shows.
-    (define (mode-label c)
-      (variant-match (config-mode c)
-        ((marathon) "marathon")
-        ((sprint) "sprint")
-        ((ultra) "ultra")
-        ((cheese) "cheese")
-        ((survival) "survival")
-        ((zen) "zen")
-        (else "unknown")))
-
-    ;; The mode as a tag — the conductor's and the tests' way to ask which
-    ;; way to play without importing the library's variant constructors.
-    (define (config-mode-tag c)
-      (variant-match (config-mode c)
+    ;; One dispatch over the closed six: the mode's tag symbol. The label
+    ;; and the name are its spellings, so the six cases live in one place.
+    (define (mode-tag-of m)
+      (variant-match m
         ((marathon) 'marathon)
         ((sprint) 'sprint)
         ((ultra) 'ultra)
@@ -170,6 +160,16 @@
         ((survival) 'survival)
         ((zen) 'zen)
         (else #f)))
+
+    ;; The label a menu shows.
+    (define (mode-label c)
+      (let ((tag (mode-tag-of (config-mode c))))
+        (if tag (symbol->string tag) "unknown")))
+
+    ;; The mode as a tag — the conductor's and the tests' way to ask which
+    ;; way to play without importing the library's variant constructors.
+    (define (config-mode-tag c)
+      (mode-tag-of (config-mode c)))
 
     ;; Whether a match is a cheese dig — the question new-game and the
     ;; restart ask about their own recipe.
@@ -179,14 +179,10 @@
     ;; The config's mode as the name the menus spell — the round trip a
     ;; replay takes: config -> name -> options -> config.
     (define (config-mode->name c)
-      (variant-match (config-mode c)
-        ((marathon) "marathon")
-        ((sprint) "sprint")
-        ((ultra) "ultra")
-        ((cheese) "cheese")
-        ((survival) "survival")
-        ((zen) "zen")
-        (else (raise (list "unknown mode" (config-mode c))))))
+      (let ((tag (mode-tag-of (config-mode c))))
+        (if tag
+            (symbol->string tag)
+            (raise (list "unknown mode" (config-mode c))))))
 
     ;; The config's tunables as the options alist a fresh match takes —
     ;; everything a replay needs to be the same match again.
@@ -213,8 +209,7 @@
             (let* ((seed* (next-seed seed))
                    (hole (modulo seed* matrix-width))
                    (y (- matrix-height 1 i))
-                   (row (make-vector matrix-width 'g)))
-              (vector-set! row hole #f)
+                   (row (garbage-row hole)))
               (vector-set! board y row)
               (loop (+ i 1) seed* board)))))
 
@@ -241,17 +236,17 @@
     ;; each way to play owns its own victory. The arguments are the reads the
     ;; pipeline already has in hand — the line count, the match clock, the
     ;; settled board, the recipe — so this stays a pure function of data.
-    (define (victory? game-lines game-clock board config)
+    (define (victory? game-lines game-elapsed-ms board config)
       (variant-match (config-mode config)
         ((sprint) (>= game-lines (config-target-lines config)))
-        ((ultra) (>= game-clock (clock-limit config)))
+        ((ultra) (>= game-elapsed-ms (clock-limit config)))
         ((cheese) (= (garbage-count board) 0))
         (else #f)))
 
     ;; The countdown an ultra HUD shows, in whole seconds (never negative).
-    (define (time-remaining game-clock config)
+    (define (time-remaining game-elapsed-ms config)
       (max 0 (- (config-time-limit config)
-                (quotient game-clock 1000))))
+                (quotient game-elapsed-ms 1000))))
 
     ;; The clock an ultra match runs against, in milliseconds.
     (define (clock-limit config) (* 1000 (config-time-limit config)))))

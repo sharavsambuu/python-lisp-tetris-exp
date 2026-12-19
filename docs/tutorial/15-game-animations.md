@@ -35,20 +35,20 @@ no animation objects, no scene graph, no callbacks:
 (define *shake-px* 0.0)
 (define *flash-rgb* #f)
 (define *flash-ms* 0)
-(define *beam-rows* '())
-(define *beam-ms* 0)
+(define *clear-beam-rows* '())
+(define *clear-beam-ms* 0)
 (define *hold-pulse-ms* 0)
-(define *pop-ms* 0)
-(define *pop-kind* #f)
+(define *combo-popup-ms* 0)
+(define *combo-popup-kind* #f)
 ```
 
 One step per frame decays them all, and it receives the *real* dt:
 
 ```scheme
 (define (view-fx-step! dt st)
-  (set! *fx-t* (+ *fx-t* (/ dt 1000.0)))
+  (set! *effect-seconds* (+ *effect-seconds* (/ dt 1000.0)))
   (set! *shake-px* (max 0.0 (* *shake-px* 0.85)))
-  (set! *pop-ms* (max 0 (- *pop-ms* dt)))
+  (set! *combo-popup-ms* (max 0 (- *combo-popup-ms* dt)))
   ...)
 ```
 
@@ -65,18 +65,18 @@ The combo popup is the game's most complete animation — every trick in one
 block. Here it is, then the dissection:
 
 ```scheme
-(if (> *pop-ms* 0)
-    (let* ((total (if (eq? *pop-kind* 'b2b)
+(if (> *combo-popup-ms* 0)
+    (let* ((total (if (eq? *combo-popup-kind* 'b2b)
                       1100
-                      (+ *combo-pop-ms* (* 100 (min 4 (- *combo-n* 1))))))
-           (t (- 1.0 (/ *pop-ms* total)))            ; progress 0..1
+                      (+ *combo-pop-ms* (* 100 (min 4 (- *combo-depth* 1))))))
+           (t (- 1.0 (/ *combo-popup-ms* total)))            ; progress 0..1
            (pop (max 0.0 (- 1.0 (* t 5.0))))         ; first fifth: pop-in
-           (base (+ 20 (* 6 (min 4 (- *combo-n* 1))))) ; the run's depth
+           (base (+ 20 (* 6 (min 4 (- *combo-depth* 1))))) ; the run's depth
            (size (min 44 (exact (round (* base (+ 1.0 (* 0.6 pop)))))))
-           (s (if (eq? *pop-kind* 'b2b)
+           (s (if (eq? *combo-popup-kind* 'b2b)
                   (tr 'popup-b2b)
-                  (tr-fmt 'popup-combo *combo-n*)))
-           (hot (if (eq? *pop-kind* 'b2b) (color warn:) (color accent:)))
+                  (tr-fmt 'popup-combo *combo-depth*)))
+           (hot (if (eq? *combo-popup-kind* 'b2b) (color warn:) (color accent:)))
            (rgb (mix-rgb '(16 16 24) hot (max 0.0 (- 1.0 (* t t))))) ; fade
            (x (centered-x (lay board-x:)
                           (* matrix-width (lay cell:))
@@ -115,12 +115,12 @@ paint branch — two animations where one serves. The build folds them into
 
 ```scheme
 (define (view-combo-pop! n)
-  (set! *pop-kind* 'combo)
-  (set! *combo-n* n)
-  (set! *pop-ms* (+ *combo-pop-ms* (* 100 (min 4 (- n 1))))))
+  (set! *combo-popup-kind* 'combo)
+  (set! *combo-depth* n)
+  (set! *combo-popup-ms* (+ *combo-pop-ms* (* 100 (min 4 (- n 1))))))
 (define (view-b2b-pop!)
-  (set! *pop-kind* 'b2b)
-  (set! *pop-ms* 1100))
+  (set! *combo-popup-kind* 'b2b)
+  (set! *combo-popup-ms* 1100))
 ```
 
 The award table feeds both, and a rarer moment overwrites a commoner one —
@@ -141,9 +141,9 @@ the popup has:
 
 ```scheme
 ;; The size escalates: +6px a link, capped at four links deep.
-(base (+ 20 (* 6 (min 4 (- *combo-n* 1)))))
+(base (+ 20 (* 6 (min 4 (- *combo-depth* 1)))))
 ;; The lifetime escalates: +100ms a link, capped the same way.
-(+ *combo-pop-ms* (* 100 (min 4 (- *combo-n* 1))))
+(+ *combo-pop-ms* (* 100 (min 4 (- *combo-depth* 1))))
 ```
 
 And the pitch escalates in the speaker (chapter 16) with the same cap. The
@@ -166,10 +166,10 @@ answers when something is *still moving*:
 ```scheme
 (define (view-busy? st)
   (or (> *flash-ms* 0)
-      (> *beam-ms* 0)
+      (> *clear-beam-ms* 0)
       (> *hold-pulse-ms* 0)
-      (> *pop-ms* 0)
-      (not (= *score-shown* (game-score st)))
+      (> *combo-popup-ms* 0)
+      (not (= *displayed-score* (game-score st)))
       (and (danger-tint? st) (<= *danger-paint-ms* 0))))
 ```
 
@@ -198,7 +198,7 @@ learned to answer a different question. Not "did the journal speak", but
 ;; counts in them).
 (define (piece-fields p)
   (if p
-      (list (falling-name p) (falling-x p) (falling-y p) (falling-rot p))
+      (list (piece-kind p) (piece-x p) (piece-y p) (piece-rot p))
       '()))
 ```
 

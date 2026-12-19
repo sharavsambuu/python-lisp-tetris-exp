@@ -47,8 +47,8 @@
 (start-match! 'marathon '() 'free #f #f #f)
 
 ;; A synthetic full board: every cell of every row occupied.
-(set! *st*
-      (game-with *st*
+(set! *game*
+      (game-with *game*
                  board:
                  (let row-loop ((bd (make-board)) (ys (iota matrix-height)))
                    (if (null? ys)
@@ -64,21 +64,21 @@
                         (cdr ys))))))
 
 (display "settled cells: ")
-(display (length (board-cells (game-board *st*))))
+(display (length (board-cells (game-board *game*))))
 (newline)
 (display "stack-top: ")
-(display (stack-top *st*))
+(display (stack-top *game*))
 (newline)
 (display "danger-tint?: ")
-(display (danger-tint? *st*))
+(display (danger-tint? *game*))
 (newline)
 
 ;; The duel's worst frame: BOTH boards full. The bench harness holds the
 ;; same full board on both sides of one duel, so a timing loop can draw
 ;; the two-board picture — the number that decided the layout (§ plan 5a)
 ;; and the batch painter.
-(set! *duel* (make-duel *st* *st*))
-(set! *persona* (car roster))
+(set! *current-duel* (make-duel *game* *game*))
+(set! *opponent* (car roster))
 (display "duel cells: ")
-(display (* 2 (length (board-cells (game-board *st*)))))
+(display (* 2 (length (board-cells (game-board *game*)))))
 (newline)

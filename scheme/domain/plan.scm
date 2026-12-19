@@ -33,12 +33,11 @@
           bumpiness
           well-depth
           wells-sum
-          raise-copy
           raised-profile
           raised-heights
           collapsed-profile
-          new-holes
-          completed-rows
+          new-holes-count
+          completed-row-count
           placement-score)
 
   (begin
@@ -51,19 +50,26 @@
     ;; term that says a mountain in any one lane is a death sentence no
     ;; matter how even the rest of the top is. A five-argument call stays
     ;; a five-dial list — the pinned persona shape — and reads roof 0.
-    (define (weights cleared holes bumpiness wells attack . roof)
-      (if (null? roof)
-          (list cleared holes bumpiness wells attack)
-          (list cleared holes bumpiness wells attack (car roof))))
+    ;; The dials as a record: (cleared holes bumpiness wells attack roof).
+    ;; `w-*` are O(1) field reads (they used to be `list-ref` walks), and
+    ;; `weights` keeps its positional shape with the roof optional — a
+    ;; five-argument call reads roof 0 (the pinned persona shape), and the
+    ;; sixth dial may also be named: `(weights 2 3 1 1 0 roof: 0.8)`.
+    (define-record-type weight-set
+      (make-weights cleared holes bumpiness wells attack roof)
+      weights?
+      (cleared w-cleared)
+      (holes w-holes)
+      (bumpiness w-bumpiness)
+      (wells w-wells)
+      (attack w-attack)
+      (roof w-roof))
 
-    (define (w-cleared ws)   (list-ref ws 0))
-    (define (w-holes ws)     (list-ref ws 1))
-    (define (w-bumpiness ws) (list-ref ws 2))
-    (define (w-wells ws)     (list-ref ws 3))
-    (define (w-attack ws)    (list-ref ws 4))
-    ;; Five-dial weight lists (old personas, test drivers) read 0.
-    (define (w-roof ws)
-      (if (> (length ws) 5) (list-ref ws 5) 0))
+    (define (weights cleared holes bumpiness wells attack . maybe-roof)
+      (let ((roof (cond ((null? maybe-roof) 0)
+                        ((eq? (car maybe-roof) roof:) (cadr maybe-roof))
+                        (else (car maybe-roof)))))
+        (make-weights cleared holes bumpiness wells attack roof)))
 
     ;; The smallest column height — the *cleared* height of a profile.
     (define (min-of v)
@@ -149,7 +155,7 @@
     ;; stack. (Holes already in the stack cost the same for every placement,
     ;; so only the *new* ones matter.) The piece scans once into a
     ;; lowest-row-per-column vector.
-    (define (new-holes heights cells x ly rows)
+    (define (new-holes-count heights cells x ly rows)
       (let ((n (vector-length heights))
             (low (make-vector (vector-length heights) -1)))
         (let fill ((cs cells))
@@ -174,7 +180,7 @@
     ;; profile's minimum — before the clear collapses anything, which the
     ;; planner does not model. The duel's attack table prices these events
     ;; upstream; here they are counted, so a style can prefer them.
-    (define (completed-rows heights raised)
+    (define (completed-row-count heights raised)
       (- (min-of raised) (min-of heights)))
 
     ;; The board AFTER the placement's clears: the `full` bottom rows were
@@ -201,8 +207,8 @@
     (define (placement-score ws heights cells x ly rows)
       (let* ((raised (raised-profile heights cells x ly rows))
              (cleared (min-of raised))
-             (holes (new-holes heights cells x ly rows))
-             (attack (completed-rows heights raised)))
+             (holes (new-holes-count heights cells x ly rows))
+             (attack (completed-row-count heights raised)))
         ;; The shape of the judgment: rewards on one side, penalties on
         ;; the other. `attack` is the persona's appetite — a high weight
         ;; buys rows this piece, at the price the penalties name.

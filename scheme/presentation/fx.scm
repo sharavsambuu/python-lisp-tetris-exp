@@ -1,12 +1,22 @@
-;;; presentation/fx.scm — split verbatim from view.scm
+;;; presentation/fx.scm — the effects rail: flash, shake, timers (edge).
 ;;;
-;;; The effects rail: flash and shake state + decay, the grid-to-pixel
-;;; helpers. An edge module loaded immediately before view.scm;
-;;; files share one interaction environment.
+;;; Purpose: the transient state the painter reads every frame — the shake
+;;; offset, the clear flash, the timers that decay — and the grid-to-pixel
+;;; helpers (`px`, `py`) shared with view.scm.
+;;;
+;;; Public names: view-shake!, view-flash!, view-clear-beam!, view-combo-pop!,
+;;; view-b2b-pop!, view-new-best!, view-garbage!, view-hold-pulse!,
+;;; view-drop-trail!, view-lock-flash!, view-reset!, view-fx-step!,
+;;; apply-fx!, view-busy?, danger-tint?, px, py, cell-size, mix-rgb.
+;;;
+;;; Invariants: every timer decays to zero on `tick!` and nothing here reads
+;;; the game — the conductor awards, the painter reads; `view-busy?` answers
+;;; from a tracked board identity, not by diffing cells.
+;;;
+;;; See also: conductor/effects.scm (the awards), presentation/view.scm.
 
 (import (scheme base)
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
-        (srfi 26)
         (srfi 88)
         (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris game)
         (tetris duel) (tetris roster)
@@ -31,41 +41,47 @@
     ;; pulse, the clock the danger pulse breathes on — and the danger
     ;; repaint gate: the pulse is a slow sine, so the frames it costs are
     ;; spent at ~15 fps, not once per frame of the match.
-    (define *score-shown* 0)
-    (define *beam-rows* '())
-    (define *beam-ms* 0)
+    (define *displayed-score* 0)
+    ;; The score the ticker is chasing, recorded by `view-fx-step!` from the
+    ;; match it was fed. The ticker tracks ONE match (the solo game, or the
+    ;; duel's left board); comparing the ticker against the *asked* state's
+    ;; score made a duel's right board look "behind" forever (its score
+    ;; differs from the tracked side's), and every idle duel frame painted.
+    (define *ticker-target* 0)
+    (define *clear-beam-rows* '())
+    (define *clear-beam-ms* 0)
     (define *hold-pulse-ms* 0)
-    (define *fx-t* 0.0)
+    (define *effect-seconds* 0.0)
     (define *danger-paint-ms* 0)
     ;; The popup rail: a run or a chain announcing itself over the well —
-    ;; which kind ('combo, with the run's depth in *combo-n*, or 'b2b) and
+    ;; which kind ('combo, with the run's depth in *combo-depth*, or 'b2b) and
     ;; how long the pop still owes.
-    (define *pop-ms* 0)
-    (define *pop-kind* #f)
-    (define *combo-n* 0)
+    (define *combo-popup-ms* 0)
+    (define *combo-popup-kind* #f)
+    (define *combo-depth* 0)
     ;; The result screen's badge: this match beat the session's best.
-    (define *new-best* #f)
+    (define *new-best?* #f)
     ;; The duel's per-side rails: the right board's clear beam, and the
     ;; garbage meters — how many rows just landed on each side, and how
     ;; long the warning still owes. The flash and the shake stay shared:
     ;; one window, one veil.
-    (define *beam-r-rows* '())
-    (define *beam-r-ms* 0)
+    (define *clear-beam-r-rows* '())
+    (define *clear-beam-r-ms* 0)
     (define *garbage-l-ms* 0)
     (define *garbage-l-n* 0)
     (define *garbage-r-ms* 0)
     (define *garbage-r-n* 0)
     (define *drop-trail-l-ms* 0)
-    (define *drop-trail-l-d* 0)
+    (define *drop-trail-l-rows* 0)
     (define *drop-trail-l-cells* '())
     (define *drop-trail-l-color* '(160 200 245))
     (define *drop-trail-r-ms* 0)
-    (define *drop-trail-r-d* 0)
+    (define *drop-trail-r-rows* 0)
     (define *drop-trail-r-cells* '())
     (define *drop-trail-r-color* '(160 200 245))
-    (define *last-l-cells* '())
+    (define *last-drawn-l-cells* '())
     (define *last-l-color* '(160 200 245))
-    (define *last-r-cells* '())
+    (define *last-drawn-r-cells* '())
     (define *last-r-color* '(160 200 245))
     (define *lock-flash-l-ms* 0)
     (define *lock-flash-r-ms* 0)
@@ -83,14 +99,14 @@
     ;; in its own color; a rarer moment overwrites a commoner one.
     (define *combo-pop-ms* 900)
     (define (view-combo-pop! n)
-      (set! *pop-kind* 'combo)
-      (set! *combo-n* n)
-      (set! *pop-ms* (+ *combo-pop-ms* (* 100 (min 4 (- n 1))))))
+      (set! *combo-popup-kind* 'combo)
+      (set! *combo-depth* n)
+      (set! *combo-popup-ms* (+ *combo-pop-ms* (* 100 (min 4 (- n 1))))))
     (define (view-b2b-pop!)
-      (set! *pop-kind* 'b2b)
-      (set! *pop-ms* 1100))
+      (set! *combo-popup-kind* 'b2b)
+      (set! *combo-popup-ms* 1100))
     (define (view-new-best!)
-      (set! *new-best* #t))
+      (set! *new-best?* #t))
 
     ;; The conductor awards a clear: the beam paints the cleared rows for as
     ;; long as the flash burns — one flash length per line, so a tetris's
@@ -98,10 +114,10 @@
     ;; its own beam.
     (define (view-clear-beam! side rows)
       (if (eq? side 'right)
-          (begin (set! *beam-r-rows* rows)
-                 (set! *beam-r-ms* (+ 120 (* 40 (length rows)))))
-          (begin (set! *beam-rows* rows)
-                 (set! *beam-ms* (+ 120 (* 40 (length rows)))))))
+          (begin (set! *clear-beam-r-rows* rows)
+                 (set! *clear-beam-r-ms* (+ 120 (* 40 (length rows)))))
+          (begin (set! *clear-beam-rows* rows)
+                 (set! *clear-beam-ms* (+ 120 (* 40 (length rows)))))))
 
     ;; Incoming garbage, acknowledged: the meter under the receiving
     ;; side's well shows the count while it decays.
@@ -115,12 +131,12 @@
 
     (define (view-drop-trail! side d)
       (if (eq? side 'right)
-          (begin (set! *drop-trail-r-d* d)
-                 (set! *drop-trail-r-cells* *last-r-cells*)
+          (begin (set! *drop-trail-r-rows* d)
+                 (set! *drop-trail-r-cells* *last-drawn-r-cells*)
                  (set! *drop-trail-r-color* *last-r-color*)
                  (set! *drop-trail-r-ms* 160))
-          (begin (set! *drop-trail-l-d* d)
-                 (set! *drop-trail-l-cells* *last-l-cells*)
+          (begin (set! *drop-trail-l-rows* d)
+                 (set! *drop-trail-l-cells* *last-drawn-l-cells*)
                  (set! *drop-trail-l-color* *last-l-color*)
                  (set! *drop-trail-l-ms* 160))))
 
@@ -139,31 +155,32 @@
       (set! *shake-phase* 1)
       (set! *flash-rgb* #f)
       (set! *flash-ms* 0)
-      (set! *score-shown* 0)
-      (set! *beam-rows* '())
-      (set! *beam-ms* 0)
-      (set! *beam-r-rows* '())
-      (set! *beam-r-ms* 0)
+      (set! *displayed-score* 0)
+      (set! *ticker-target* 0)
+      (set! *clear-beam-rows* '())
+      (set! *clear-beam-ms* 0)
+      (set! *clear-beam-r-rows* '())
+      (set! *clear-beam-r-ms* 0)
       (set! *garbage-l-ms* 0)
       (set! *garbage-l-n* 0)
       (set! *garbage-r-ms* 0)
       (set! *garbage-r-n* 0)
       (set! *drop-trail-l-ms* 0)
-      (set! *drop-trail-l-d* 0)
+      (set! *drop-trail-l-rows* 0)
       (set! *drop-trail-l-cells* '())
       (set! *drop-trail-r-ms* 0)
-      (set! *drop-trail-r-d* 0)
+      (set! *drop-trail-r-rows* 0)
       (set! *drop-trail-r-cells* '())
-      (set! *last-l-cells* '())
-      (set! *last-r-cells* '())
+      (set! *last-drawn-l-cells* '())
+      (set! *last-drawn-r-cells* '())
       (set! *last-l-color* '(160 200 245))
       (set! *last-r-color* '(160 200 245))
       (set! *lock-flash-l-ms* 0)
       (set! *lock-flash-r-ms* 0)
       (set! *hold-pulse-ms* 0)
-      (set! *pop-ms* 0)
-      (set! *pop-kind* #f)
-      (set! *new-best* #f)
+      (set! *combo-popup-ms* 0)
+      (set! *combo-popup-kind* #f)
+      (set! *new-best?* #f)
       (set! *danger-paint-ms* 0)
       ;; The caches: keyed by board identity, but a menu between matches
       ;; must not answer a stale list against a reused layout.
@@ -225,7 +242,7 @@
                 (else (hit (cdr entries)))))))
 
     (define (danger-tint? st)
-      (and (game-active st) (<= (cached-stack-top st) 3)))
+      (and (game-active-piece st) (<= (cached-stack-top st) 3)))
 
     ;; True while the rail still owes frames: a flash burning, a beam or
     ;; pulse decaying, the ticker short of the real score, or a danger
@@ -237,8 +254,8 @@
     ;; `draw-playing-field!` re-arms the gate when it paints.
     (define (view-busy? st)
       (or (> *flash-ms* 0)
-          (> *beam-ms* 0)
-          (> *beam-r-ms* 0)
+          (> *clear-beam-ms* 0)
+          (> *clear-beam-r-ms* 0)
           (> *garbage-l-ms* 0)
           (> *garbage-r-ms* 0)
           (> *drop-trail-l-ms* 0)
@@ -246,12 +263,14 @@
           (> *lock-flash-l-ms* 0)
           (> *lock-flash-r-ms* 0)
           (> *hold-pulse-ms* 0)
-          (> *pop-ms* 0)
-          (not (= *score-shown* (game-score st)))
+          (> *combo-popup-ms* 0)
+          ;; The ticker is a property of the tracked match (see
+          ;; `*ticker-target*`), not of whichever state is asked about.
+          (not (= *displayed-score* *ticker-target*))
           (and (danger-tint? st) (<= *danger-paint-ms* 0))))
 
     (define (view-fx-step! dt st)
-      (set! *fx-t* (+ *fx-t* (/ dt 1000.0)))
+      (set! *effect-seconds* (+ *effect-seconds* (/ dt 1000.0)))
       (set! *shake-px* (max 0.0 (* *shake-px* 0.85)))
       (if (> *shake-px* 0.05)
           (set! *shake-phase* (- *shake-phase*))
@@ -260,42 +279,35 @@
       (if (and *flash-rgb* (> *flash-ms* 0))
           (set! *flash-ms* (max 0 (- *flash-ms* dt)))
           (set! *flash-rgb* #f))
-      (if (> *beam-ms* 0)
-          (set! *beam-ms* (max 0 (- *beam-ms* dt)))
-          (set! *beam-rows* '()))
-      (if (> *beam-r-ms* 0)
-          (set! *beam-r-ms* (max 0 (- *beam-r-ms* dt)))
-          (set! *beam-r-rows* '()))
-      (if (> *garbage-l-ms* 0)
-          (set! *garbage-l-ms* (max 0 (- *garbage-l-ms* dt)))
-          #f)
-      (if (> *garbage-r-ms* 0)
-          (set! *garbage-r-ms* (max 0 (- *garbage-r-ms* dt)))
-          #f)
+      (if (> *clear-beam-ms* 0)
+          (set! *clear-beam-ms* (max 0 (- *clear-beam-ms* dt)))
+          (set! *clear-beam-rows* '()))
+      (if (> *clear-beam-r-ms* 0)
+          (set! *clear-beam-r-ms* (max 0 (- *clear-beam-r-ms* dt)))
+          (set! *clear-beam-r-rows* '()))
+      (when (> *garbage-l-ms* 0) (set! *garbage-l-ms* (max 0 (- *garbage-l-ms* dt))))
+      (when (> *garbage-r-ms* 0) (set! *garbage-r-ms* (max 0 (- *garbage-r-ms* dt))))
       (if (> *drop-trail-l-ms* 0)
           (set! *drop-trail-l-ms* (max 0 (- *drop-trail-l-ms* dt)))
-          (set! *drop-trail-l-d* 0))
+          (set! *drop-trail-l-rows* 0))
       (if (> *drop-trail-r-ms* 0)
           (set! *drop-trail-r-ms* (max 0 (- *drop-trail-r-ms* dt)))
-          (set! *drop-trail-r-d* 0))
-      (if (> *lock-flash-l-ms* 0)
-          (set! *lock-flash-l-ms* (max 0 (- *lock-flash-l-ms* dt)))
-          #f)
-      (if (> *lock-flash-r-ms* 0)
-          (set! *lock-flash-r-ms* (max 0 (- *lock-flash-r-ms* dt)))
-          #f)
-      (if (> *hold-pulse-ms* 0)
-          (set! *hold-pulse-ms* (max 0 (- *hold-pulse-ms* dt)))
-          #f)
-      (set! *pop-ms* (max 0 (- *pop-ms* dt)))
+          (set! *drop-trail-r-rows* 0))
+      (when (> *lock-flash-l-ms* 0) (set! *lock-flash-l-ms* (max 0 (- *lock-flash-l-ms* dt))))
+      (when (> *lock-flash-r-ms* 0) (set! *lock-flash-r-ms* (max 0 (- *lock-flash-r-ms* dt))))
+      (when (> *hold-pulse-ms* 0) (set! *hold-pulse-ms* (max 0 (- *hold-pulse-ms* dt))))
+      (set! *combo-popup-ms* (max 0 (- *combo-popup-ms* dt)))
       ;; The ticker chases the real score: an eighth of the gap per frame,
-      ;; at least one, so a small gain still visibly rolls.
+      ;; at least one, so a small gain still visibly rolls. `st` is the
+      ;; tracked match; record its score so `view-busy?` can answer from
+      ;; the ticker's own state.
       (let ((target (game-score st)))
-        (cond ((> *score-shown* target) (set! *score-shown* target))
-              ((< *score-shown* target)
-               (set! *score-shown*
-                     (min target (+ *score-shown*
-                                    (max 1 (quotient (- target *score-shown*) 8))))))
+        (set! *ticker-target* target)
+        (cond ((> *displayed-score* target) (set! *displayed-score* target))
+              ((< *displayed-score* target)
+               (set! *displayed-score*
+                     (min target (+ *displayed-score*
+                                    (max 1 (quotient (- target *displayed-score*) 8))))))
               (else #f))))
 
     (define (apply-fx!)

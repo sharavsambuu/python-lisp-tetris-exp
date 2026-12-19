@@ -15,7 +15,7 @@
 ;;;
 ;;; The pure match record knows neither: it journals facts, and this file
 ;;; decides what they are worth. One piece of edge state is fed from here:
-;;; `*lock-count*` (owned by the AI, in arcade.scm) — a `(locked _)` fact
+;;; `*pieces-locked*` (owned by the AI, in arcade.scm) — a `(locked _)` fact
 ;;; bumps it, because a journal that drains would otherwise change length
 ;;; and restart the AI's search every frame.
 ;;;
@@ -52,7 +52,7 @@
     ;; the speaker's one escalation the *size* of the clear earns.
     (define (headline-kind tag ev fallback)
       (if (and (eq? tag 'cleared)
-               (variant-match ev ((cleared rows) (= (length rows) 4))
+               (variant-match ev ((cleared rows _) (= (length rows) 4))
                                 (else #f)))
           "tetris"
           fallback))
@@ -125,7 +125,7 @@
       (let ((events (reverse (game-journal st))))
         (for-each
          (lambda (ev)
-           (variant-match ev ((locked _) (set! *lock-count* (+ *lock-count* 1))) (else #f)))
+           (variant-match ev ((locked _) (set! *pieces-locked* (+ *pieces-locked* 1))) (else #f)))
          events)
         (sfx-journal! events)
         (award-journal! events)
@@ -151,8 +151,8 @@
          (variant-match ev
            ((locked _)
             (if (eq? side 'right)
-                (set! *r-lock-count* (+ *r-lock-count* 1))
-                (set! *lock-count* (+ *lock-count* 1))))
+                (set! *opponent-pieces-locked* (+ *opponent-pieces-locked* 1))
+                (set! *pieces-locked* (+ *pieces-locked* 1))))
            (else #f)))
        events)
       (sfx-journal! events)
@@ -170,7 +170,7 @@
           (for-each
            (lambda (ev)
              (variant-match ev
-               ((cleared rows) (view-clear-beam! 'right rows))
+               ((cleared rows _) (view-clear-beam! 'right rows))
                (else #f)))
            events)))
 
@@ -199,7 +199,7 @@
       (for-each
        (lambda (ev)
          (variant-match ev
-           ((cleared rows)
+           ((cleared rows _)
             (let ((rgb (or (cadr (assq (length rows) *clear-palette*)) '(200 200 210))))
               (view-flash! rgb (+ *clear-flash-base-ms*
                                   (* (length rows) *clear-flash-per-line-ms*)))
@@ -209,8 +209,8 @@
               ;; just left".
               (view-clear-beam! 'left rows)))
            ((dropped d)
-            (if (>= d 2) (view-drop-trail! 'left d) #f)
-            (if (>= d 6) (fx-thud! *slam-shake-px*) #f))
+            (when (>= d 2) (view-drop-trail! 'left d))
+            (when (>= d 6) (fx-thud! *slam-shake-px*)))
            ((locked _)
             (view-lock-flash! 'left))
            ((hold-swapped) (view-hold-pulse!))

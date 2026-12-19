@@ -34,10 +34,13 @@
 (load "content/campaign")
 (load "content/roster")
 
+(load "testkit")
+
 (import (scheme base)
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
         (srfi 26)
         (srfi 88)
+        (srfi 158)
         (tetris result)
         (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris plan)
         (tetris telemetry) (tetris director)
@@ -48,16 +51,18 @@
         (tetris roster)
         (tetris campaign))
 
+;; The kit's sugar: a check is `test-equal`-backed (the failure diff is
+;; SRFI 64's), an assertion is `test-assert`-backed; the label is the
+;; checked form.
 (define-syntax check
   (syntax-rules ()
     ((_ expr expected)
-     (let ((actual expr) (wanted expected))
-       (if (equal? actual wanted)
-           #t
-           (error "check failed" 'expr actual wanted))))))
+     (tk-check-equal! 'expr (lambda () expr) expected))))
 
 (define (assert msg ok)
-  (if ok #t (error "assert failed" msg)))
+  (tk-assert-true! msg (lambda () ok)))
+
+(tk-reset!)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  geometry — generated rotations, honest offsets                        ;;
@@ -108,6 +113,15 @@
   (check n 1)
   (assert "cleared board is empty again" (board-empty? b2)))
 
+;; A sterile lock allocates nothing: a board with no full rows comes back
+;; as the same value, and a caller that already knows the rows passes them.
+(let-values (((b3 n) (board-clear b0)))
+  (check n 0)
+  (assert "a sterile clear returns the same board" (eq? b3 b0)))
+(let-values (((b4 n) (board-clear b1 '(19))))
+  (check n 1)
+  (assert "cleared board with precomputed rows is empty again" (board-empty? b4)))
+
 ;; Collision: walls refuse, the ceiling does not.
 (assert "left wall is solid"
         (not (cells-fit? b0 '((0 . 0) (-1 . 0)))))
@@ -142,24 +156,32 @@
 (let-values (((first-bag-draw st*) (bag-next (make-bag 7))))
   (check (car (bag-peek (make-bag 7) 3)) first-bag-draw))
 
+;; The queue as a generator: deals the same future `bag-peek` shows, and
+;; leaves the bag value untouched.
+(let* ((b (make-bag 42))
+       (dealt (generator->list (gtake (bag-generator b) 5))))
+  (check dealt (bag-peek b 5))
+  (check (bag-queue b) (bag-queue (make-bag 42)))
+  (check (bag-seed b) (bag-seed (make-bag 42))))
+
 ;; --------------------------------------------------------------------- ;;
 ;;  game — the aggregate, its updater, its journal                        ;;
 ;; --------------------------------------------------------------------- ;;
 
 (define g (new-game seed: 5 level: 2))
-(assert "a new game is on the title screen" (phase-title? g))
+(assert "a new game is on the title screen" (title? g))
 (check (game-level g) 2)
 (check (game-score g) 0)
-(assert "a new game holds no piece" (not (game-active g)))
+(assert "a new game holds no piece" (not (game-active-piece g)))
 
 ;; game-with names only what changed.
 (check (game-score (game-with g score: 100)) 100)
 (check (game-level (game-with g score: 100)) 2)
 
-;; fresh-game is already falling, and says so in the journal.
-(define gf (fresh-game seed: 5))
-(assert "fresh-game is playing" (phase-playing? gf))
-(assert "fresh-game holds a piece" (game-active gf))
+;; started-game is already falling, and says so in the journal.
+(define gf (started-game seed: 5))
+(assert "started-game is playing" (playing? gf))
+(assert "started-game holds a piece" (game-active-piece gf))
 (check (map tag-of (reverse (game-journal gf))) '(spawned))
 
 ;; Draining empties the journal and nothing else.
@@ -197,8 +219,6 @@
 (check (line-points 5) 0)
 (check (clear-points 4 3) 2400)
 (check (level-for 25 1) 3)
-(check (drop-points 'hard 10) 20)
-(check (drop-points 'soft 10) 10)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  gravity — the pacing policy                                           ;;
@@ -225,15 +245,15 @@
 
 ;; Slide: the piece moves left, the journal says so.
 (define g1 (ok-value (apply-command gf (left))))
-(check (falling-x (game-active g1))
-       (- (falling-x (game-active gf)) 1))
+(check (piece-x (game-active-piece g1))
+       (- (piece-x (game-active-piece gf)) 1))
 (check (tag-of (car (game-journal g1))) 'moved)
 
 ;; A soft drop is its own fact: a *row* by a player's hand, where a slide is a
 ;; column. Two gestures, two facts — the ear tells them apart without the edge
 ;; remembering which key caused a move.
 (define g-soft (ok-value (apply-command gf (down))))
-(check (falling-y (game-active g-soft)) (+ (falling-y (game-active gf)) 1))
+(check (piece-y (game-active-piece g-soft)) (+ (piece-y (game-active-piece gf)) 1))
 (check (tag-of (car (game-journal g-soft))) 'soft-dropped)
 (check (game-score g-soft) (+ (game-score gf) 1))
 
@@ -241,7 +261,7 @@
 ;; Muting a repeat must never turn it into gravity — the player still earns
 ;; the row (this is why `loud?` and `paid?` are two questions, not one).
 (define g-repeat (ok-value (apply-command gf (down) loud: #f)))
-(check (falling-y (game-active g-repeat)) (+ (falling-y (game-active gf)) 1))
+(check (piece-y (game-active-piece g-repeat)) (+ (piece-y (game-active-piece gf)) 1))
 (check (game-journal g-repeat) (game-journal gf))
 (check (game-score g-repeat) (+ (game-score gf) 1))
 
@@ -254,7 +274,7 @@
                   (ok-value (apply-command s (left)))
                   s)
               (+ i 1)))))
-(check (falling-x (game-active g-wall)) 0)
+(check (piece-x (game-active-piece g-wall)) 0)
 (assert "the wall refuses"
         (result-err? (apply-command g-wall (left))))
 (assert "the refusal is the wall"
@@ -262,15 +282,15 @@
 
 ;; Rotation: x turns the piece clockwise.
 (define g-rot (ok-value (apply-command gf (key->command "x"))))
-(check (falling-rot (game-active g-rot)) 1)
+(check (piece-rot (game-active-piece g-rot)) 1)
 (check (tag-of (car (game-journal g-rot))) 'rotated)
 
 ;; Hard drop: to the floor, locked, refilled, scored.
 (define g-drop (ok-value (apply-command gf (hard-drop))))
-(assert "a new piece spawned" (game-active g-drop))
+(assert "a new piece spawned" (game-active-piece g-drop))
 (assert "the drop locked the old one"
-        (not (equal? (falling-name (game-active gf))
-                     (falling-name (game-active g-drop)))))
+        (not (equal? (piece-kind (game-active-piece gf))
+                     (piece-kind (game-active-piece g-drop)))))
 (let ((tags (map tag-of (reverse (game-journal g-drop)))))
   (assert "drop journal is spawn drop lock spawn"
           (equal? tags '(spawned dropped locked spawned))))
@@ -279,7 +299,7 @@
 
 ;; Hold: park it, then refuse the second hold.
 (define g-hold (ok-value (apply-command gf (hold-piece))))
-(check (game-hold g-hold) (falling-name (game-active gf)))
+(check (game-hold g-hold) (piece-kind (game-active-piece gf)))
 (assert "hold can be used once"
         (result-err? (apply-command g-hold (hold-piece))))
 (assert "the hold refusal names itself"
@@ -288,9 +308,9 @@
 
 ;; Gravity: before the interval, nothing; at it, one row down.
 (define g-t0 (ok-value (step-time gf 400)))
-(check (falling-y (game-active g-t0)) (falling-y (game-active gf)))
+(check (piece-y (game-active-piece g-t0)) (piece-y (game-active-piece gf)))
 (define g-t1 (ok-value (step-time gf 900)))
-(check (falling-y (game-active g-t1)) (+ 1 (falling-y (game-active gf))))
+(check (piece-y (game-active-piece g-t1)) (+ 1 (piece-y (game-active-piece gf))))
 
 ;; A burst of commands: a refusal mid-burst does not cancel the rest.
 (define g-burst
@@ -298,11 +318,11 @@
                                      (left) (left) (left) (left) (left)
                                      (rotate-cw)))))
 (assert "the burst finished with a turn"
-        (= (falling-rot (game-active g-burst)) 1))
+        (= (piece-rot (game-active-piece g-burst)) 1))
 
 ;; The end of the game: hard-drop until the well fills.
 (let loop ((s gf) (i 0))
-  (cond ((phase-over? s)
+  (cond ((over? s)
          (assert "the journal announced the end"
                  (memq 'game-over (map tag-of (game-journal s))))
          (assert "the last piece is still on the board"
@@ -362,14 +382,24 @@
 (check (tag-of (config-mode (config-from 'cheese '()))) 'cheese)
 
 ;; Validation refuses by name: mode, option, range — each names the fix.
-(define (guard-tag thunk)
-  (guard (e (#t (car e))) (thunk)))
-(check (guard-tag (lambda () (config-from 'nope '()))) "unknown mode")
-(check (guard-tag (lambda () (config-from 'sprint '((nope 5))))) "unknown mode option")
-(check (guard-tag (lambda () (config-from 'cheese '((cheese-rows 400)))))
-       "mode option out of range")
-(check (guard-tag (lambda () (config-from 'sprint '((target-lines "x")))))
-       "mode option expects an exact integer")
+;; `test-error` with a predicate: the refusal must carry the named reason.
+(define (refuses? message)
+  (lambda (e) (and (pair? e) (equal? (car e) message))))
+(test-error (refuses? "unknown mode") (config-from 'nope '()))
+(test-error (refuses? "unknown mode option") (config-from 'sprint '((nope 5))))
+(test-error (refuses? "mode option out of range") (config-from 'cheese '((cheese-rows 400))))
+(test-error (refuses? "mode option expects an exact integer")
+            (config-from 'sprint '((target-lines "x"))))
+;; A dig needs at least one row: 0 garbage rows won on the first read.
+(test-error (refuses? "mode option out of range") (config-from 'cheese '((cheese-rows 0))))
+;; A malformed option pair is refused by name, not by a raw `cadr` crash.
+(test-error (refuses? "mode option is not a (key value) pair")
+            (config-from 'sprint '((starting-level))))
+(test-error (refuses? "mode option is not a (key value) pair")
+            (config-from 'sprint '((starting-level 1 2))))
+;; An odd `game-with` keyword list is refused by name too.
+(test-error (refuses? "game-with: keyword without a value")
+            (game-with (new-game) journal:))
 
 ;; A cheese board: `rows` garbage rows at the bottom, one hole each, seeded.
 (define cb (cheese-board 42 5))
@@ -405,10 +435,14 @@
 
 (check (combo-bonus 0 1) 0)
 (check (combo-bonus 2 3) 300)
-(check (b2b-points 800) 1200)
-(check (b2b-points 100) 150)
 (assert "only a tetris keeps the chain"
         (and (is-b2b? 4) (not (is-b2b? 1)) (not (is-b2b? 2)) (not (is-b2b? 3))))
+;; A mode's scoring policy is one constant record, not a fresh allocation
+;; per read; an unknown tag falls back to marathon.
+(assert "a mode's scoring policy is a constant"
+        (eq? (scoring-policy-for 'marathon) (scoring-policy-for 'marathon)))
+(assert "an unknown tag falls back to marathon"
+        (eq? (scoring-policy-for 'nope) (scoring-policy-for 'marathon)))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  plan — the AI's pure arithmetic                                       ;;
@@ -425,6 +459,12 @@
               (hs (vector 4 6 6 6 6 6 6 6 6 6)))
           (> (placement-score ws hs (piece-cells 'o 0) 0 13 20)
              (placement-score ws hs (piece-cells 'o 0) 8 13 20))))
+
+;; The dials are a record: O(1) accessors, the roof positional or named.
+(check (w-cleared (weights 2.0 2.5 0.5 0.6 1.0)) 2.0)
+(check (w-roof (weights 2.0 2.5 0.5 0.6 1.0)) 0)
+(check (w-roof (weights 2.0 2.5 0.5 0.6 1.0 roof: 0.8)) 0.8)
+(check (w-roof (weights 2.0 2.5 0.5 0.6 1.0 0.8)) 0.8)
 
 ;; The sixth dial: a roof penalty on the tallest column. The five-dial
 ;; form still reads — a missing roof is 0, so old personas and old
@@ -470,7 +510,7 @@
 (assert "raise, count, collapse — the round trip lands flat"
         (let* ((hs (vector 0 2 2 2 2 2 2 2 2 2))
                (raised (vector 5 7 5 5 5 5 5 5 5 5))
-               (full (completed-rows hs raised))
+               (full (completed-row-count hs raised))
                (collapsed (collapsed-profile raised full)))
           (and (= full 5)
                (= (min-of collapsed) (min-of hs))
@@ -487,9 +527,7 @@
 (assert "the campaign's levels are real challenges"
         (every (lambda (c) (member (challenge-id c) (challenge-ids)))
                (campaign-levels (campaign-by-id "ascent"))))
-(assert "an unknown challenge refuses by name"
-        (guard (e (#t (equal? (car e) "no challenge")))
-          (challenge-by-id "nope") #f))
+(test-error (refuses? "no challenge") (challenge-by-id "nope"))
 
 (define done0 '())
 (define done1 (mark-done done0 (level-key "ascent" "first-lines")))
@@ -507,30 +545,30 @@
 ;; --------------------------------------------------------------------- ;;
 
 (assert "a cheese match starts buried"
-        (= (garbage-count (game-board (fresh-game seed: 3 mode: 'cheese
+        (= (garbage-count (game-board (started-game seed: 3 mode: 'cheese
                                                      options: '((cheese-rows 4)))))
            36))
 
 ;; A well with no room for its first piece is a lost match, not a piece folded
 ;; into the stack: the boot reads the spawn the way the lock track does, and the
 ;; board it could not play on is left exactly as it was dealt.
-(let ((packed (fresh-game seed: 3 mode: 'cheese options: '((cheese-rows 20)))))
+(let ((packed (started-game seed: 3 mode: 'cheese options: '((cheese-rows 20)))))
   (check (tag-of (game-phase packed)) 'over)
   (check (memq 'game-over (map tag-of (game-journal packed))) '(game-over))
   (check (garbage-count (game-board packed)) 180))
 (assert "a sprint match carries its target"
-        (= (config-target-lines (game-config (fresh-game seed: 1 mode: 'sprint
+        (= (config-target-lines (game-config (started-game seed: 1 mode: 'sprint
                                                          options: '((target-lines 20)))))
            20))
 (assert "the clock runs while the phase is live"
-        (= (game-clock (ok-value (step-time (fresh-game seed: 7) 500))) 500))
+        (= (game-elapsed-ms (ok-value (step-time (started-game seed: 7) 500))) 500))
 (assert "the clock holds while paused"
-        (= (game-clock (ok-value (step-time
-                                  (game-with (fresh-game seed: 7) phase: (paused)) 500)))
+        (= (game-elapsed-ms (ok-value (step-time
+                                  (game-with (started-game seed: 7) phase: (paused)) 500)))
            0))
 
 ;; A restart keeps the recipe: the replay is the same match again.
-(let* ((g0 (fresh-game seed: 9 mode: 'sprint options: '((target-lines 3))))
+(let* ((g0 (started-game seed: 9 mode: 'sprint options: '((target-lines 3))))
        (g1 (ok-value (apply-command g0 (restart)))))
   (assert "a restart keeps the mode"
           (eq? (tag-of (config-mode (game-config g1))) 'sprint))
@@ -545,17 +583,17 @@
 ;; score all forty placements with the pure probes, take the best, march
 ;; the piece there, slam — the same search the conductor's AI runs, minus
 ;; the frame budget.
-(let loop ((s (fresh-game seed: 21 mode: 'sprint options: '((target-lines 2))))
+(let loop ((s (started-game seed: 21 mode: 'sprint options: '((target-lines 2))))
            (i 0))
-  (cond ((phase-won? s)
+  (cond ((won? s)
          (assert "the journal announced the victory"
                  (memq 'victory (map tag-of (game-journal s)))))
-        ((phase-over? s) (error "the sprint match ended before its target"))
+        ((over? s) (error "the sprint match ended before its target"))
         ((> i 200) (error "the sprint match never finished"))
         (else
          (let* ((ws (weights 2.0 2.5 0.5 0.6 1.0))
-                (p (game-active s))
-                (name (falling-name p))
+                (p (game-active-piece s))
+                (name (piece-kind p))
                 (hts (column-heights (game-board s)))
                 ;; Score every (x rot); the best placement wins.
                 (best
@@ -563,7 +601,7 @@
                    (cond ((>= rot 4) (list bx brot))
                          ((>= x 10) (scan 0 (+ rot 1) bx brot bscore))
                          (else
-                          (let ((ly (landing-y-at s x rot)))
+                          (let ((ly (landing-row-at s x rot)))
                             (if (not ly)
                                 (scan (+ x 1) rot bx brot bscore)
                                 (let ((score (placement-score
@@ -578,12 +616,12 @@
                 ;; March to (bx brot), then slam — one arrow per step.
                 (steered
                  (let drive ((st s))
-                   (let ((pp (game-active st)))
-                     (cond ((not (= (falling-rot pp) brot))
+                   (let ((pp (game-active-piece st)))
+                     (cond ((not (= (piece-rot pp) brot))
                             (drive (result-unwrap-or (apply-command st (rotate-cw)) st)))
-                           ((< (falling-x pp) bx)
+                           ((< (piece-x pp) bx)
                             (drive (result-unwrap-or (apply-command st (right)) st)))
-                           ((> (falling-x pp) bx)
+                           ((> (piece-x pp) bx)
                             (drive (result-unwrap-or (apply-command st (left)) st)))
                            (else st)))))
                 (s* (result-unwrap-or (apply-command steered (hard-drop)) steered)))
@@ -599,7 +637,7 @@
 ;; The hole columns come from the match's own bag stream: one Lehmer step
 ;; per row, seeded by the bag's position — so a seeded test predicts every
 ;; hole before it lands, and a seeded match replays through garbage.
-(let* ((g (fresh-game seed: 20261103))
+(let* ((g (started-game seed: 20261103))
        (seed (bag-seed (game-bag g)))
        (s1 (next-seed seed))
        (s2 (next-seed s1))
@@ -633,22 +671,22 @@
 ;; The falling piece rides the shift: same column, same rotation, n rows
 ;; higher — and it still fits where it did, because the world moved under
 ;; it as one.
-(let* ((g (fresh-game seed: 7))
-       (p (game-active g))
+(let* ((g (started-game seed: 7))
+       (p (game-active-piece g))
        (r (result-unwrap-or (receive-garbage g 2) #f))
-       (p* (game-active r)))
-  (check (falling-x p*) (falling-x p))
-  (check (falling-rot p*) (falling-rot p))
-  (check (falling-y p*) (- (falling-y p) 2))
+       (p* (game-active-piece r)))
+  (check (piece-x p*) (piece-x p))
+  (check (piece-rot p*) (piece-rot p))
+  (check (piece-y p*) (- (piece-y p) 2))
   (assert "the piece keeps its footing"
           (cells-fit? (game-board r)
-                      (cells-at (falling-name p*) (falling-rot p*)
-                                (falling-x p*) (falling-y p*)))))
+                      (cells-at (piece-kind p*) (piece-rot p*)
+                                (piece-x p*) (piece-y p*)))))
 
 ;; Top-out by garbage: the raise itself refuses nothing and flips no
 ;; phase — the over phase waits for the next spawn that does not fit.
 ;; One game-over path for every death.
-(let* ((g (fresh-game seed: 11))
+(let* ((g (started-game seed: 11))
        (cells (let loop ((y 0) (acc '()))
                 (if (>= y matrix-height)
                     acc
@@ -659,20 +697,20 @@
        (g1 (game-with g board: (board-place (game-board g) 'i cells)))
        (g2 (result-unwrap-or (receive-garbage g1 1) #f))
        (g3 (result-unwrap-or (apply-command g2 (hold-piece)) #f)))
-  (assert "garbage itself never ends the match" (phase-playing? g2))
-  (assert "the spawn after garbage tops out" (phase-over? g3))
+  (assert "garbage itself never ends the match" (playing? g2))
+  (assert "the spawn after garbage tops out" (over? g3))
   (assert "the death is announced like any other"
           (memq 'game-over (map tag-of (game-journal g3)))))
 
 ;; Nothing delivered, nothing announced: no fact, no stream spent.
-(let* ((g (fresh-game seed: 5))
+(let* ((g (started-game seed: 5))
        (r (result-unwrap-or (receive-garbage g 0) #f)))
   (check (game-journal r) (game-journal g))
   (check (bag-seed (game-bag r)) (bag-seed (game-bag g))))
 
 ;; A garbage row pressures the stack exactly like the same row hand-built:
 ;; the probes do not know where the ink came from.
-(let* ((g (fresh-game seed: 23))
+(let* ((g (started-game seed: 23))
        (r (result-unwrap-or (receive-garbage g 1) #f))
        (hole (let scan ((x 0))
                (if (eq? (board-ref (game-board r) x (- matrix-height 1)) #f)
@@ -690,7 +728,7 @@
 ;; Garbage composes UNDER the cheese: new rows enter from the bottom and
 ;; lift the old garbage up, holes and all — the dig's count only grows by
 ;; what arrived.
-(let* ((g (fresh-game seed: 29 mode: 'cheese options: '((cheese-rows 5))))
+(let* ((g (started-game seed: 29 mode: 'cheese options: '((cheese-rows 5))))
        (before (garbage-count (game-board g)))
        (r (result-unwrap-or (receive-garbage g 2) #f)))
   ;; The count is in cells: each newcomer carries nine inked cells —
@@ -725,15 +763,23 @@
 (check b2b-attack-bonus 1)
 
 ;; The ledger reads like the journal: a double, the chain's second link,
-;; and a back-to-back are one attack of three rows.
-(let ((g (game-with (fresh-game seed: 1)
-                    journal: (list (b2b) (combo 2) (cleared '(0 1))))))
+;; and a back-to-back are one attack of three rows. The b2b bonus rides
+;; the `cleared` fact's own flag — every linked Tetris sends it — so the
+;; `(b2b)` fact stays the edge's chain-opening announcement.
+(let ((g (game-with (started-game seed: 1)
+                    journal: (list (combo 2) (cleared '(0 1) #t)))))
   (check (journal-attack (attack-table-for 'marathon) g) 3))
+
+;; A linked Tetris sends its bonus on EVERY link, not just the opening.
+(let ((g (game-with (started-game seed: 1)
+                    journal: (list (cleared '(0 1 2 3) #t)
+                                   (cleared '(0 1 2 3) #t)))))
+  (check (journal-attack (attack-table-for 'marathon) g) 10))
 
 ;; The offset rule: a simultaneous exchange cancels — equal attacks land
 ;; nowhere, and both journals drain exactly once.
-(let* ((l (game-with (fresh-game seed: 31) journal: (list (cleared '(0 1 2)))))
-       (r (game-with (fresh-game seed: 32) journal: (list (cleared '(0 1 2)))))
+(let* ((l (game-with (started-game seed: 31) journal: (list (cleared '(0 1 2) #f))))
+       (r (game-with (started-game seed: 32) journal: (list (cleared '(0 1 2) #f))))
        (d (duel-exchange (make-duel l r))))
   (assert "equal simultaneous clears cancel"
           (and (board-empty? (game-board (duel-left d)))
@@ -743,8 +789,8 @@
 
 ;; Garbage lands only on the loser of the exchange: a triple over a
 ;; single sends the net two rows, rightward.
-(let* ((l (game-with (fresh-game seed: 31) journal: (list (cleared '(0 1 2)))))
-       (r (game-with (fresh-game seed: 32) journal: (list (cleared '(0)))))
+(let* ((l (game-with (started-game seed: 31) journal: (list (cleared '(0 1 2) #f))))
+       (r (game-with (started-game seed: 32) journal: (list (cleared '(0) #f))))
        (d (duel-exchange (make-duel l r))))
   (assert "the loser's side takes the garbage"
           (and (board-empty? (game-board (duel-left d)))
@@ -754,8 +800,8 @@
 
 ;; The defender's own pending clear is the cancellation: a triple against
 ;; an incoming double not only blocks it — the net row flies back.
-(let* ((l (game-with (fresh-game seed: 31) journal: (list (cleared '(0 1)))))
-       (r (game-with (fresh-game seed: 32) journal: (list (cleared '(0 1 2)))))
+(let* ((l (game-with (started-game seed: 31) journal: (list (cleared '(0 1) #f))))
+       (r (game-with (started-game seed: 32) journal: (list (cleared '(0 1 2) #f))))
        (d (duel-exchange (make-duel l r))))
   (assert "the bigger clear turns the exchange around"
           (and (board-empty? (game-board (duel-right d)))
@@ -763,9 +809,22 @@
 
 ;; A duel-step takes dt on both sides whole: two clocks, one tick, and
 ;; the exchange runs underneath.
-(let ((d (duel-step (make-duel (fresh-game seed: 61) (fresh-game seed: 62)) 250)))
-  (check (game-clock (duel-left d)) 250)
-  (check (game-clock (duel-right d)) 250))
+(let ((d (duel-step (make-duel (started-game seed: 61) (started-game seed: 62)) 250)))
+  (check (game-elapsed-ms (duel-left d)) 250)
+  (check (game-elapsed-ms (duel-right d)) 250))
+
+;; A decided duel stays decided: re-running the exchange returns the duel
+;; untouched — no drain, no garbage on a finished fight.
+(let* ((l (game-with (started-game seed: 31) journal: (list (cleared '(0 1 2) #f))))
+       (r (game-with (started-game seed: 32) phase: (over)))
+       (decided (duel-exchange (make-duel l r)))
+       (armed (duel-with-left decided
+                             (game-with (duel-left decided)
+                                        journal: (list (cleared '(0 1 2) #f))))))
+  (assert "the top-out decided the duel" (eq? (duel-winner decided) 'left))
+  (assert "a decided duel is returned untouched"
+          (eq? (duel-exchange armed) armed))
+  (check (length (game-journal (duel-left (duel-exchange armed)))) 1))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  roster — the opponents, as content                                       ;;
@@ -781,8 +840,14 @@
                 (and p
                      (string? (persona-name p))
                      (string? (persona-title p))
-                     (or (= (length (persona-weights p)) 5)
-                         (= (length (persona-weights p)) 6))
+                     ;; The dials are a record: six numbers (roof may be 0).
+                     (let ((ws (persona-weights p)))
+                       (and (number? (w-cleared ws))
+                            (number? (w-holes ws))
+                            (number? (w-bumpiness ws))
+                            (number? (w-wells ws))
+                            (number? (w-attack ws))
+                            (number? (w-roof ws))))
                      (positive? (persona-speed p))
                      (positive? (persona-band p))
                      (loop (cdr ids)))))))
@@ -812,6 +877,23 @@
 (check (stack-peak (new-game)) 0)
 (check (stack-wells (new-game)) 0)
 
+;; The well's edge convention is plan.scm's: the frame is a wall at
+;; `matrix-height`, so an edge column lower than its single neighbour is
+;; a well and a full column never is.
+(let* ((b (let loop ((y 10) (b (make-board)))
+            (if (>= y 20)
+                b
+                (loop (+ y 1)
+                      (board-place b 'i (list (cons 1 y)))))))
+       (b (let loop ((y 15) (b b))
+            (if (>= y 20)
+                b
+                (loop (+ y 1)
+                      (board-place b 'i (list (cons 0 y)))))))
+       (g (game-with (new-game) board: b)))
+  (check (stack-wells g) 1)
+  (check (wells-sum (column-heights b) matrix-height) 5))
+
 ;; A placed piece reads as pressure: the peak is at least the mean, the
 ;; pressure lands in its documented range, and the band question answers.
 (let* ((g (new-game))
@@ -839,6 +921,18 @@
 (let ((d (make-director target: 0.6 band: 0.0)))
   (check (director-pace d 0.6) 1)
   (assert "a moved target moves the hold" (< (director-pace d 0.4) 1)))
+
+;; Nonsensical knobs are refused by name at the constructor, not as a raw
+;; division-by-zero three calls later.
+(test-error (refuses? "director: band must be nonnegative") (make-director band: -0.1))
+(test-error (refuses? "director: gain must be nonnegative") (make-director gain: -1))
+(test-error (refuses? "director: low-pace must be below high-pace")
+            (make-director low-pace: 2.0 high-pace: 1.0))
+(test-error (refuses? "leash: scale must be positive") (make-leash scale: 0))
+(test-error (refuses? "leash: band must be below 1") (make-leash band: 1))
+(test-error (refuses? "leash: gain must be nonnegative") (make-leash gain: -1))
+(test-error (refuses? "leash: low-throttle must be below high-throttle")
+            (make-leash low-throttle: 2.0 high-throttle: 1.0))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the leash — the duel director: a gap in, an AI-only throttle out       ;;
@@ -890,12 +984,19 @@
         (< (paced-interval 1 0.5) (drop-interval 1)))
 (assert "a cool pace lengthens it"
         (> (paced-interval 1 1.5) (drop-interval 1)))
-;; In an inexact pace, the floor holds inexactly too: 60.0, not 60.
-(check (paced-interval 30 0.5) 60.0)
+;; In an inexact pace, the floor still holds — and exactly: 60, not 60.0.
+;; The interval is whole milliseconds; an inexact one made the frame bank
+;; inexact forever after a single paced step.
+(check (paced-interval 30 0.5) 60)
+
+;; The bank stays exact under a paced (inexact) multiplier.
+(let ((g (game-with (started-game seed: 1) pace-multiplier: 0.85)))
+  (assert "a paced step keeps the bank exact"
+          (exact? (game-gravity-bank (ok-value (step-time g 16))))))
 
 ;; The pace rides on the match record: default 1, settable as a value.
-(check (game-pace (new-game)) 1)
-(check (game-pace (game-with (new-game) pace: 1.75)) 1.75)
+(check (game-pace-multiplier (new-game)) 1)
+(check (game-pace-multiplier (game-with (new-game) pace-multiplier: 1.75)) 1.75)
 
 ;; The heights form of the landing probe agrees with the scan form:
 ;; same row, piece after piece, on a board the AI has been stacking.
@@ -906,30 +1007,62 @@
       (assert "the heights ghost matches the scan ghost" #t)
       (let* ((r (apply-command s (hard-drop)))
              (s* (if (result-ok? r) (ok-value r) s)))
-        (when (game-active s*)
+        (when (game-active-piece s*)
           (let ((hts (column-heights (game-board s*))))
             (for-each
              (lambda (x)
                (for-each
                 (lambda (rot)
-                  (let ((scan (landing-y-at s* x rot))
-                        (fast (landing-y/hts s* hts x rot)))
+                  (let ((scan (landing-row-at s* x rot))
+                        (fast (landing-row-for/from-heights s* hts x rot)))
                     (when (and scan fast)
                       (check fast scan))))
                 (list 0 1 2 3)))
              (list 0 3 5 9))))
         (loop (+ i 1) s*))))
 
+;; A pocket under an overhang: the column profile puts the landing on top
+;; of the overhang — ABOVE where the piece stands — so the heights form
+;; refuses the placement and the scan form is the definition. The heights
+;; form used to answer that row (above the piece) and the ghost painted in
+;; empty space. The kernel agrees: `_landing_row_hts` answers -1 when the
+;; landing is above `oy`.
+(define (cavity-board)
+  ;; Columns 4 and 5: an overhang at row 7, a two-row pocket (8, 9), and
+  ;; a stack from row 10 to the floor.
+  (let loop ((y 7) (b (make-board)))
+    (if (>= y 20)
+        b
+        (loop (+ y 1)
+              (if (or (= y 7) (>= y 10))
+                  (board-place b 'z (list (cons 4 y) (cons 5 y)))
+                  b)))))
+(let* ((st (game-with (started-game seed: 7)
+                      board: (cavity-board)
+                      active-piece: (make-piece 'o 4 8 0)))
+       (hts (column-heights (game-board st))))
+  (assert "the pocket fits the piece where it stands"
+          (cells-fit? (game-board st) (cells-at 'o 0 4 8)))
+  (check (landing-row-at st 4 0) 8)
+  (check (drop-distance st) 0)
+  (check (landing-row-for/from-heights st hts 4 0) #f)
+  (check (ghost-cells st) '((4 . 8) (5 . 8) (4 . 9) (5 . 9)))
+  (check (ghost-cells/from-heights st hts) '())
+  (check (landing-row/from-heights (piece-cells 'o 0) 4 8 hts rows: 20) #f)
+  ;; On top of the overhang the heights form is right: y=0 asks for a
+  ;; fresh drop, and the piece rests above row 7.
+  (check (landing-row/from-heights (piece-cells 'o 0) 4 0 hts rows: 20) 5))
+
 ;; --------------------------------------------------------------------- ;;
 ;;  lock delay, combo and b2b at the lock — the scenario pins              ;;
 ;; --------------------------------------------------------------------- ;;
 
-;; The lock clock: grounded rotations reset it, but only fifteen times.
+;; The lock elapsed-ms: grounded rotations reset it, but only fifteen times.
 ;; After the cap, rotations still turn the piece — they just stop
 ;; buying time, and step-time locks on schedule.
-(let* ((g (fresh-game seed: 3))
+(let* ((g (started-game seed: 3))
        (grounded (game-with g board: (make-board)
-                               active: (make-falling 'o 4 18 0)
+                               active-piece: (make-piece 'o 4 18 0)
                                lock-ms: 0 lock-resets: 0))
        (capped (let loop ((s grounded) (i 0))
                  (if (>= i 20)
@@ -961,11 +1094,11 @@
 ;; Combo: the first clear starts the run at 1 and pays no bonus; the
 ;; second consecutive clear pays 50*level on top of the same row. A
 ;; sterile lock zeroes the run.
-(let* ((base (fresh-game seed: 5))
+(let* ((base (started-game seed: 5))
        (single (lambda (st)
                  (result-unwrap-or
                   (apply-command (game-with st board: (well-with-hole-rows 1 2)
-                                               active: (make-falling 'i 0 0 1))
+                                               active-piece: (make-piece 'i 0 0 1))
                                  (hard-drop))
                   st)))
        (s1 (single base))
@@ -978,7 +1111,7 @@
           (memq 'combo (map tag-of (game-journal s2))))
   (let ((sterile (result-unwrap-or
                   (apply-command (game-with s2 board: (make-board)
-                                               active: (make-falling 'o 4 0 0))
+                                               active-piece: (make-piece 'o 4 0 0))
                                  (hard-drop))
                   s2)))
     (check (game-combo sterile) 0))
@@ -988,29 +1121,45 @@
   (let* ((tetris (lambda (st)
                    (result-unwrap-or
                     (apply-command (game-with st board: (well-with-hole-rows 4 2)
-                                                 active: (make-falling 'i 0 0 1))
+                                                 active-piece: (make-piece 'i 0 0 1))
                                    (hard-drop))
                     st)))
          (t1 (tetris base)))
-    (check (game-b2b t1) #t)
+    (check (game-back-to-back? t1) #t)
     (let* ((sterile (result-unwrap-or
                      (apply-command (game-with t1 board: (make-board)
-                                                  active: (make-falling 'o 4 0 0))
+                                                  active-piece: (make-piece 'o 4 0 0))
                                     (hard-drop))
                      t1))
            (t2 (tetris sterile)))
-      (check (game-b2b sterile) #t)
+      (check (game-back-to-back? sterile) #t)
       (check (- (game-score t2) (game-score sterile))
              (+ (- (game-score t1) (game-score base)) 400))
-      (check (game-b2b (single t2)) #f))))
+      (check (game-back-to-back? (single t2)) #f))))
 
 ;; Survival's heartbeat: every eight seconds of match clock a garbage
 ;; row lands through the one receive-garbage path.
-(let loop ((s (fresh-game seed: 3 mode: 'survival)) (i 0))
+(let loop ((s (started-game seed: 3 mode: 'survival)) (i 0))
   (if (>= i 80)
       (assert "survival delivered its garbage"
               (memq 'garbage (map tag-of (game-journal s))))
       (loop (result-unwrap-or (step-time s 100) s) (+ i 1))))
+
+;; A long step that crosses several survival boundaries delivers one row
+;; per boundary (not one row for the whole step).
+(let ((s (ok-value (step-time (started-game seed: 3 mode: 'survival) 16000))))
+  (assert "two survival boundaries deliver two garbage rows"
+          (variant-match (car (game-journal s))
+            ((garbage n) (= n 2))
+            (else #f))))
+
+;; A restart's journal reads chronologically: the restart fact first, then
+;; the fresh piece's spawn (newest-first: spawned ahead of restarted).
+(let* ((g (started-game seed: 5))
+       (r (ok-value (apply-command g (restart)))))
+  (assert "the restart fact precedes the spawn"
+          (equal? (reverse (map tag-of (game-journal r)))
+                  '(restarted spawned))))
 
 ;; Zen's mercy: a spawn that does not fit clears the well (the zen
 ;; branch of the one spawn law) instead of ending the match.
@@ -1021,11 +1170,10 @@
                                       (map (lambda (x) (cons x y))
                                            (iota matrix-width)))
                          (+ y 1)))))
-       (g (fresh-game seed: 3 mode: 'zen))
+       (g (started-game seed: 3 mode: 'zen))
        (s (result-unwrap-or (spawn-into (game-with g board: full) 't (game-bag g)) g)))
   (check (board-ref (game-board s) 0 19) #f)
-  (assert "zen plants the piece on the cleared well" (game-active s))
-  (check (phase-playing? s) #t))
+  (assert "zen plants the piece on the cleared well" (game-active-piece s))
+  (check (playing? s) #t))
 
-(display "all domain tests passed")
-(newline)
+(tk-report! "domain")

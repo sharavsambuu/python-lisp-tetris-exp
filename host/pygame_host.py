@@ -108,13 +108,15 @@ HELD_KEYS = ("left", "right", "down")
 REPEAT_DELAY_MS = 150
 REPEAT_INTERVAL_MS = 40
 
-#: The per-frame step ceiling, in interpreter steps. `tick!` resets the
-#: root evaluation's step counter once per frame (see
-#: :meth:`PygameHost.tick`), so this bounds ONE frame — an honest painted
-#: frame costs a few thousand steps, an AI frame a few tens of thousands —
-#: and an endless loop inside a frame dies with a ``LispBudgetError``
-#: instead of hanging the game. It is deliberately NOT a session-length
-#: bound: a session is millions of honest steps across frames.
+#: The per-frame step ceiling, in interpreter steps. The conductor wraps
+#: every frame in ``(call-with-step-budget frame-steps-budget …)``
+#: (``arcade-frame!`` in ``scheme/conductor/arcade.scm``), so this bounds
+#: ONE frame — an honest painted frame costs a few thousand steps, an AI
+#: frame a few tens of thousands — and an endless loop inside a frame dies
+#: with a ``LispBudgetError`` instead of hanging the game. It is
+#: deliberately NOT a session-length bound: a session is millions of
+#: honest steps across frames. The host sets the DSL's root budget to the
+#: same number; the per-frame door is the Scheme one.
 FRAME_STEPS_BUDGET = 5_000_000
 
 #: name -> keycode, for the scripted-input mode (``--play``): a tiny bot that
@@ -157,67 +159,6 @@ BEEP_SPECS = {
 #: Cyrillic coverage (Ө and Ү included) is what makes the Mongolian locale
 #: drawable. A missing file is not fatal; the built-in default takes over.
 FONT_PATH = Path(__file__).resolve().parent / "assets" / "fsex2p00_public.ttf"
-
-def _reset_frame_budget() -> None:
-    """Zero the interpreter's step counter: one frame, one budget.
-
-    The DSL's step budget is a hang detector with a blind spot for exactly
-    this shape of program: the budget is *per root evaluation*, and the
-    whole game session is one root evaluation (``arcade-main``'s loop), so
-    the counter would only ever climb — which is why the host used to raise
-    it to a session-length 2e9 and lost the detector. Resetting it here
-    turns the same budget into a per-frame ceiling (``FRAME_STEPS_BUDGET``).
-
-    ``tick!`` is the one place this can live: the conductor calls it exactly
-    once per frame on every screen path (live match, result screen, menus),
-    so every frame starts with a fresh count no matter which path drew it.
-
-    ``_local``/``.budget`` are the pinned DSL's internals — there is no
-    public handle yet; if you own the DSL, a public ``reset_steps()`` (or a
-    per-frame budget hook) would let this drop the underscore. The getattr
-    chain degrades to "no reset" — the old session-length semantics —
-    rather than crashing, if the internals ever move.
-    """
-    local = getattr(shslisp.evaluator, "_local", None)
-    budget = getattr(local, "budget", None) if local is not None else None
-    if budget is not None:
-        budget.steps = 0
-
-
-def _check_frame_budget_reset(env=None) -> None:
-    """Fail fast if the DSL internals this host resets have moved.
-
-    ``_reset_frame_budget`` degrades silently by design (a missing
-    handle meant session-length semantics, not a crash) — but silent
-    degradation surfaces minutes into a session as a ``LispBudgetError``
-    with nothing pointing at the cause. The env builders run this
-    sentinel at startup instead: poke the counter, reset it, and make
-    sure it actually zeroed, naming the drift if it did not. The budget
-    object is created by the first evaluation on the thread, so a
-    fresh process forces one trivial evaluation first.
-    """
-    local = getattr(shslisp.evaluator, "_local", None)
-    budget = getattr(local, "budget", None) if local is not None else None
-    if budget is None and env is not None:
-        try:
-            shslisp.run("(+ 1 1)", env=env)
-        except Exception:
-            pass
-        budget = getattr(local, "budget", None) if local is not None else None
-    if budget is None:
-        raise RuntimeError(
-            "host: shslisp evaluator internals (_local.budget) not found — "
-            "the pinned DSL drifted and the per-frame step-budget reset "
-            "is unavailable; pin or update shslisp"
-        )
-    budget.steps = 12345
-    _reset_frame_budget()
-    if budget.steps != 0:
-        raise RuntimeError(
-            "host: per-frame step-budget reset did not zero the counter — "
-            "the pinned DSL drifted; pin or update shslisp"
-        )
-
 
 def default_profile_path() -> Path:
     """Where the profile lives: the platform's config dir, one subfolder.
@@ -406,16 +347,14 @@ class PygameHost:
     def tick(self) -> int:
         """One frame: hold ~60 fps, answer the elapsed milliseconds.
 
-        Also the frame boundary for the interpreter's step budget — the
-        counter is reset here, once per frame, so ``FRAME_STEPS_BUDGET``
-        reads as "steps one frame may spend" and the hang detector still
-        detects hangs (see :func:`_reset_frame_budget`).
+        The interpreter's per-frame step budget belongs to the conductor:
+        ``arcade-frame!`` wraps each frame in ``(call-with-step-budget ...)``,
+        so the clock does not touch the evaluator.
         """
         if self.clock is None:
             raise RuntimeError(
                 "host: tick! before open-window! — the clock does not exist yet"
             )
-        _reset_frame_budget()
         dt = self.clock.tick(60)
         # A hitch (GC, OS, a slow first frame) must not hand the conductor a
         # giant dt: gravity would leap rows and the repeat pump would land
@@ -834,16 +773,16 @@ def make_game_env(host: PygameHost):
     running several envs in one process should snapshot and restore it,
     as ``tests/test_scheme.py``'s fixture does.
     """
-    # The step budget is a PER-FRAME hang detector: `tick!` resets the root
-    # evaluation's counter once per frame (see `_reset_frame_budget`), so
-    # the ceiling here bounds one frame — an honest painted frame costs a
-    # few thousand steps, an AI frame a few tens of thousands — and a
-    # runaway loop in a frame dies with a LispBudgetError instead of
-    # hanging the game. It is not a session-length bound; a session is
-    # millions of honest steps spread across millions of fresh counts.
+    # The step budget is a PER-FRAME hang detector: the conductor's
+    # `arcade-frame!` wraps each frame in `(call-with-step-budget ...)`
+    # (scheme/conductor/arcade.scm), so the ceiling here is the root
+    # evaluation's own allowance — an honest painted frame costs a few
+    # thousand steps, an AI frame a few tens of thousands — and a runaway
+    # loop in a frame dies with a LispBudgetError instead of hanging the
+    # game. It is not a session-length bound; a session is millions of
+    # honest steps spread across millions of fresh counts.
     shslisp.evaluator.STEPS_BUDGET = FRAME_STEPS_BUDGET
     env = make_env(search_paths=[SCHEME_DIR])
-    _check_frame_budget_reset(env)
     install_primitives(env, host.primitives(), source="host/pygame_host.py")
     return env
 
@@ -857,7 +796,6 @@ def install(env, *, headless: bool = True, **host_kwargs):
     library import.
     """
     shslisp.evaluator.STEPS_BUDGET = FRAME_STEPS_BUDGET
-    _check_frame_budget_reset(env)
     loader = getattr(env, "loader", None)
     add_paths = getattr(loader, "add_search_paths", None) if loader is not None else None
     if callable(add_paths):
@@ -873,11 +811,12 @@ def install(env, *, headless: bool = True, **host_kwargs):
 def profile_scheme(source: str, env=None, *, top: int = 20) -> dict:
     """Profile a Scheme expression using `shslisp.evaluator.measure_calls`.
 
-    Caveat: ``counts`` are cumulative, but ``steps`` only describes the
-    work since the last ``tick!`` — profiling code that calls ``tick!``
-    zeroes the step counter mid-measurement (the per-frame reset). A
-    fresh env (no ``env`` argument) also has no host primitives
-    installed, so frame-shaped code needs a game env passed in.
+    Caveat: ``counts`` are cumulative, but ``steps`` describes the work
+    since the last ``call-with-step-budget`` — profiling code that wraps a
+    frame in ``call-with-step-budget`` starts a fresh count per frame
+    (the per-frame ceiling). A fresh env (no ``env`` argument) also has no
+    host primitives installed, so frame-shaped code needs a game env
+    passed in.
     """
     from shslisp import run as _run
     from shslisp.evaluator import measure_calls

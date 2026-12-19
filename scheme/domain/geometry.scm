@@ -19,11 +19,8 @@
   (export matrix-width
           matrix-height
           piece-names
-          piece-name?
-          spawn-x
           spawn-y
           spawn-x-for
-          piece-box
           piece-cells
           cells-at
           cells-shifted)
@@ -42,9 +39,6 @@
 
     ;; The closed seven, in bag order.
     (define piece-names '(i o t s z j l))
-
-    (define (piece-name? v)
-      (and (symbol? v) (memq v piece-names) #t))
 
     ;; Spawn shapes: name -> (keyword . cells), cells as (x . y) in the box.
     ;; The keywords are SRFI 88 objects — self-evaluating, so the table reads
@@ -85,17 +79,28 @@
                     (map (cut rotated-cell n <>) cells)
                     (cons cells acc))))))
 
-    ;; name -> vector of 4 rotation cell-lists, computed once at load. The
-    ;; alist keeps the names so the lookup is by piece, the vector index by
-    ;; rotation.
+    ;; The rotation table, indexed by the piece's position in `piece-names`:
+    ;; a vector of four-rotation vectors, computed once at load. `piece-cells`
+    ;; maps the name to its index with a `case` — no assq walk per call (the
+    ;; planner calls this forty times a piece).
     (define rotation-table
-      (map (lambda (name)
-             (cons name (list->vector (all-rotations name))))
-           piece-names))
+      (list->vector
+       (map (lambda (name) (list->vector (all-rotations name))) piece-names)))
+
+    (define (piece-index name)
+      (case name
+        ((i) 0)
+        ((o) 1)
+        ((t) 2)
+        ((s) 3)
+        ((z) 4)
+        ((j) 5)
+        ((l) 6)
+        (else (error "geometry: unknown piece name" name))))
 
     ;; (piece-cells name rot) — the piece's cells in its box at one rotation.
     (define (piece-cells name rot)
-      (vector-ref (cdr (assq name rotation-table)) (modulo rot 4)))
+      (vector-ref (vector-ref rotation-table (piece-index name)) (modulo rot 4)))
 
     ;; (cells-at name rot ox oy) — those cells dropped onto the matrix.
     (define (cells-at name rot ox oy)

@@ -1,8 +1,11 @@
 ;;; tests/scm/testkit.scm — the shared assertion kit for Scheme tests.
 ;;;
-;;; Backed by standard `(srfi 64)` (`test-assert`, `test-runner-current`,
-;;; `test-runner-pass-count`, `test-runner-fail-count`) while preserving the
-;;; `tk-reset!`/`tk-record!`/`tk-report!` contract used by the existing suites.
+;;; Backed by standard `(srfi 64)`: `test-equal` for checks, `test-assert`
+;;; for assertions, `test-error` for the refusal tests, `test-begin` for a
+;;; section banner, `test-runner-simple` for the runner. The kit keeps its
+;;; own tally so `tk-report!` can raise on a failure (the pytest bootstrap
+;;; treats a clean load as the green light) while the diff lines are the
+;;; runner's.
 
 (import (scheme base)
         (srfi 64))
@@ -16,27 +19,53 @@
   (set! *tk-passed* 0)
   (set! *tk-failures* '()))
 
-;; One verdict, whatever syntax sugared it. `ok` is the truthiness of the
-;; check, `actual`/`expected` are kept for the failure diff report.
-(define (tk-record! label ok actual expected)
+(define (tk-ensure-runner!)
   (if (not (test-runner-current))
       (begin
         (test-runner-current (test-runner-simple))
-        (test-begin "testkit")))
-  (test-assert label (if ok #t #f))
+        (test-begin "testkit"))))
+
+;; The kit's tally, after SRFI 64 has printed the verdict.
+(define (tk-tally! label ok actual expected)
   (if ok
       (set! *tk-passed* (+ *tk-passed* 1))
       (set! *tk-failures*
             (cons (list label actual expected) *tk-failures*)))
   #t)
 
-;; A named section, purely for the report's readability.
-(define (tk-section name) name)
+;; One verdict from a truthiness check: `test-assert` prints the failure,
+;; the kit counts it. `tk-record!` stays the kit's oldest entry point.
+(define (tk-record! label ok actual expected)
+  (tk-ensure-runner!)
+  (test-assert label (if ok #t #f))
+  (tk-tally! label (if ok #t #f) actual expected))
+
+;; A check as SRFI 64's `test-equal`: the runner prints the diff
+;; (`FAIL: label / expected / actual`), the kit tallies for the summary.
+(define (tk-check-equal! label thunk expected)
+  (tk-ensure-runner!)
+  (let* ((actual (thunk))
+         (ok (equal? actual expected)))
+    (test-equal label expected actual)
+    (tk-tally! label ok actual expected)))
+
+;; An assertion as SRFI 64's `test-assert`.
+(define (tk-assert-true! label thunk)
+  (tk-ensure-runner!)
+  (let ((value (thunk)))
+    (test-assert label (if value #t #f))
+    (tk-tally! label (if value #t #f) value #t)))
+
+;; A named section: SRFI 64's `test-begin` banner in the output.
+(define (tk-section name)
+  (if (test-runner-current) (test-begin name))
+  name)
 
 (define (tk-report! suite)
   (if (test-runner-current)
       (test-end "testkit"))
-  (let ((n (length *tk-failures*)))
+  (let* ((runner (test-runner-current))
+         (n (if runner (vector-ref runner 2) (length *tk-failures*))))
     (if (= n 0)
         (begin (display suite) (display ": all ")
                (display *tk-passed*) (display " checks passed") (newline))

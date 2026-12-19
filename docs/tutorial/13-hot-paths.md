@@ -42,10 +42,10 @@ cell of every row. The timing side is plain Python — one warm call, then
 the average:
 
 ```python
-run("(draw-board! *st*)", env)               # warm
+run("(draw-board! *game*)", env)               # warm
 t0 = time.perf_counter()
 for _ in range(5):
-    run("(draw-board! *st*)", env)
+    run("(draw-board! *game*)", env)
 per_call_ms = (time.perf_counter() - t0) / 5 * 1000
 ```
 
@@ -170,15 +170,15 @@ arm answered "the stack is four rows from the ceiling":
 ;; BEFORE — true every frame for the rest of the match.
 (define (view-busy? st)
   (or (> *flash-ms* 0)
-      (> *beam-ms* 0)
+      (> *clear-beam-ms* 0)
       (> *hold-pulse-ms* 0)
-      (not (= *score-shown* (game-score st)))
+      (not (= *displayed-score* (game-score st)))
       (danger-tint? st)))
 ```
 
 Once the stack neared the ceiling, `view-busy?` never answered `#f` again —
 so the *whole* frame repainted 60 times a second just to let a border
-breathe. The pulse is a slow sine (`sin (* 8 *fx-t*)`); sampling it at 60
+breathe. The pulse is a slow sine (`sin (* 8 *effect-seconds*)`); sampling it at 60
 fps buys nothing over 15. The fix is a **gate**: state that decays with the
 fx clock, asked by the busy-check, re-armed by the painter:
 
@@ -186,9 +186,9 @@ fx clock, asked by the busy-check, re-armed by the painter:
 ;; AFTER — the danger arm expires; painting re-arms it.
 (define (view-busy? st)
   (or (> *flash-ms* 0)
-      (> *beam-ms* 0)
+      (> *clear-beam-ms* 0)
       (> *hold-pulse-ms* 0)
-      (not (= *score-shown* (game-score st)))
+      (not (= *displayed-score* (game-score st)))
       (and (danger-tint? st) (<= *danger-paint-ms* 0))))
 ```
 
@@ -201,7 +201,7 @@ between are free. Measured: the full-frame worst case **20.3 → 5.1 ms**.
 The rule has a sharp edge: **throttle cosmetic animation, never gameplay**.
 The gate is safe because the border's color is the only thing that changes
 between gated frames — gravity, input, and scoring run on their own clocks
-and set `*dirty*` themselves. A gate on a *gameplay* repaint would be a
+and set `*repaint-needed?*` themselves. A gate on a *gameplay* repaint would be a
 frame of lag, which is a different bug.
 
 And note the family resemblance: the journal-drain scar of chapter 6 is the
@@ -221,7 +221,7 @@ planner keys its cache on the *identity of the epoch*:
 (define (best-placement st ws)
   (let ((key (piece-key st)))
     (when (not (equal? key *search-key*))
-      (set! *search-i* 0)
+      (set! *search-next-placement* 0)
       (set! *search-bx* 3)
       (set! *search-brot* 0)
       (set! *search-best* -1000000000)
@@ -230,7 +230,7 @@ planner keys its cache on the *identity of the epoch*:
       (set! *search-hts* (column-heights (game-board st)))
       (set! *search-rows* matrix-height)
       (set! *search-shapes*
-            (map (lambda (rot) (piece-cells (falling-name (game-active st)) rot))
+            (map (lambda (rot) (piece-cells (piece-kind (game-active-piece st)) rot))
                  (list 0 1 2 3)))
       (set! *search-key* key))
     ...))
@@ -245,7 +245,7 @@ the general form:
 > **Compute once per epoch, look up per frame — and key the cache on the
 > identity of the epoch, which immutable data gives you for free.**
 
-Notice also the search itself is *incremental*: `*search-i*` and
+Notice also the search itself is *incremental*: `*search-next-placement*` and
 `*search-best*` survive across frames, so the 40 placements are amortized
 over the piece's life under a per-frame scoring budget (`*best-per-frame*`).
 The planner treats the frame budget as a resource to spend, not a deadline
@@ -275,7 +275,7 @@ The step budget (chapter 10 §10.4) has a precise shape, and benchmark or
 test code that ignores it fails in confusing ways:
 
 1. **The budget is per top-level form — in the harness.** A benchmark that
-   times one `(draw-board! *st*)` call needs far less headroom than a test
+   times one `(draw-board! *game*)` call needs far less headroom than a test
    that loads a whole suite in one `load_lisp` — the hang detector charges
    each top-level form separately. (In production the host resets the
    counter per frame — chapter 10 §10.4 — but a benchmark or a test has no

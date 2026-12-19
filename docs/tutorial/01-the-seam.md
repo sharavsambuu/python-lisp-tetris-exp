@@ -25,7 +25,7 @@ same shape. A **naive version** of an idea, the **reason it fails** in a real
 game, then the version this codebase ships — with the bug scars that motivated
 it. The exercises are not quizzes; they build your Breakout clone piece by
 piece, so by chapter 12 you will have written a second, smaller game in the
-same style, and the techniques will be things you have *done*, not things you
+same style, and the techniques will be things you have *campaign-levels-won*, not things you
 have *read*.
 
 ## 1.1 The seam is a list of names

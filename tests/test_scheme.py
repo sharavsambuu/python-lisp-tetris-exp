@@ -53,7 +53,7 @@ def test_pure_domain():
     ``self-play-tests.scm``: one planner-driven duel is ~35M interpreter
     steps, so it belongs to the slow loop while this suite stays fast.
     """
-    _load("domain-tests.scm")
+    _load("domain-tests.scm", extra_paths=[TESTS])
 
 
 @pytest.mark.slow
@@ -64,7 +64,7 @@ def test_self_play_matches():
     two in one form, and each persona's meeting is its own form. 150M gives
     the suite ~2x headroom over its hungriest form.
     """
-    _load("self-play-tests.scm", budget=150_000_000)
+    _load("self-play-tests.scm", extra_paths=[TESTS], budget=150_000_000)
 
 
 @pytest.mark.slow
@@ -126,7 +126,7 @@ def test_host_free_modules_name_no_host_primitive():
         "write-profile!", "held?", "autostart?",
     )
     pure_dirs = ["core", "domain", "rules", "content", "policies", "versus"]
-    files = sorted(p for d in pure_dirs for p in (SCHEME / d).glob("*.scm"))
+    files = sorted(p for d in pure_dirs for p in (SCHEME / d).rglob("*.scm"))
     assert files, "the fence found no pure modules — the tree moved"
     for path in files:
         rel = path.relative_to(SCHEME)
@@ -155,10 +155,10 @@ def test_painter_keeps_up_with_a_full_board():
     env = make_env(search_paths=[SCHEME, TESTS])
     load_lisp(env, TESTS / "bench-view.scm")
 
-    run("(draw-board! *st*)", env)  # warm
+    run("(draw-board! *game*)", env)  # warm
     t0 = time.perf_counter()
     for _ in range(5):
-        run("(draw-board! *st*)", env)
+        run("(draw-board! *game*)", env)
     per_call_ms = (time.perf_counter() - t0) / 5 * 1000
     assert per_call_ms < 100, (
         f"draw-board! on a full board takes {per_call_ms:.0f} ms — the "
@@ -181,10 +181,10 @@ def test_duel_painter_keeps_up_with_two_full_boards():
     env = make_env(search_paths=[SCHEME, TESTS])
     load_lisp(env, TESTS / "bench-view.scm")
 
-    run("(draw-duel! *duel* *persona*)", env)  # warm
+    run("(draw-duel! *current-duel* *opponent*)", env)  # warm
     t0 = time.perf_counter()
     for _ in range(5):
-        run("(draw-duel! *duel* *persona*)", env)
+        run("(draw-duel! *current-duel* *opponent*)", env)
     per_call_ms = (time.perf_counter() - t0) / 5 * 1000
     assert per_call_ms < 60, (
         f"draw-duel! on two full boards takes {per_call_ms:.0f} ms — the "
@@ -209,14 +209,14 @@ def test_duel_rect_cache_survives_a_shake():
     env = make_env(search_paths=[SCHEME, TESTS])
     load_lisp(env, TESTS / "bench-view.scm")
 
-    run("(draw-duel! *duel* *persona*)", env)  # warm both boards
+    run("(draw-duel! *current-duel* *opponent*)", env)  # warm both boards
 
     def per_draw(n, shake):
         t0 = time.perf_counter()
         for i in range(n):
             if shake:
                 run(f"(set! *shake-px* {i % 7}.0)", env)
-            run("(draw-duel! *duel* *persona*)", env)
+            run("(draw-duel! *current-duel* *opponent*)", env)
         return (time.perf_counter() - t0) / n * 1000
 
     stable = per_draw(7, shake=False)

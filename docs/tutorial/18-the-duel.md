@@ -147,8 +147,8 @@ it, exchange after each round, repeat:
 
 ```scheme
 (define (self-play seed-l seed-r)
-  (let loop ((d (make-duel (fresh-game seed: seed-l)
-                           (fresh-game seed: seed-r)))
+  (let loop ((d (make-duel (started-game seed: seed-l)
+                           (started-game seed: seed-r)))
              (i 0))
     (cond ((duel-over? d) d)
           ((> i 400) (error "the duel never ended"))
@@ -190,7 +190,7 @@ a contract.
   in production it is a hang.
 - **The win condition is a phase, not a flag.** It is tempting to track
   "someone topped out" as a boolean at the moment of the kill. Do not.
-  Read `phase-over?` after the exchange, the way `check-victory` reads
+  Read `over?` after the exchange, the way `announce-victory` reads
   the mode's condition after a lock — one reader, one truth, and a duel
   that ends only when the match itself says so.
 

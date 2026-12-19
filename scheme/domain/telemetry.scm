@@ -23,30 +23,37 @@
   (begin
     (define (heights st) (column-heights (game-board st)))
 
-    ;; The stack's mean height, in rows (0 .. matrix-height).
-    (define (stack-mean st)
-      (let* ((hs (heights st))
-             (n (vector-length hs)))
+    ;; The mean and the peak of a heights vector — the reads `pressure`
+    ;; shares, so it computes the heights once.
+    (define (mean-of hs)
+      (let ((n (vector-length hs)))
         (let loop ((i 0) (sum 0))
           (if (= i n)
               (/ sum n)
               (loop (+ i 1) (+ sum (vector-ref hs i)))))))
 
+    (define (peak-of hs)
+      (let loop ((i 1) (m (vector-ref hs 0)))
+        (if (>= i (vector-length hs))
+            m
+            (loop (+ i 1) (max m (vector-ref hs i))))))
+
+    ;; The stack's mean height, in rows (0 .. matrix-height).
+    (define (stack-mean st)
+      (mean-of (heights st)))
+
     ;; The tallest column, in rows.
     (define (stack-peak st)
-      (let ((hs (heights st)))
-        (let loop ((i 1) (m (vector-ref hs 0)))
-          (if (>= i (vector-length hs))
-              m
-              (loop (+ i 1) (max m (vector-ref hs i)))))))
+      (peak-of (heights st)))
 
     ;; Columns strictly lower than both neighbours — the gaps an average
-    ;; cannot see. The edge columns read the frame as a full-height wall,
-    ;; the same convention well-depth uses.
+    ;; cannot see. The edge columns read the frame as a full-height wall
+    ;; at `matrix-height` — plan.scm's `well-depth` convention, so a full
+    ;; column is never a well.
     (define (stack-wells st)
       (let* ((hs (heights st))
              (n (vector-length hs))
-             (wall (+ matrix-height 1)))
+             (wall matrix-height))
         (let loop ((i 0) (w 0))
           (if (>= i n)
               w
@@ -57,10 +64,11 @@
                       (if (and (< h left) (< h right)) (+ w 1) w)))))))
 
     ;; The regulated number: 2/3 the mean, 1/3 the peak, over the well's
-    ;; height. 0 = empty, 1 = full.
+    ;; height. 0 = empty, 1 = full. One heights read for both terms.
     (define (pressure st)
-      (/ (+ (* 2 (stack-mean st)) (stack-peak st))
-         (* 3 matrix-height)))
+      (let ((hs (heights st)))
+        (/ (+ (* 2 (mean-of hs)) (peak-of hs))
+           (* 3 matrix-height))))
 
     ;; Is the pressure inside the band a director is holding?
     (define (in-band? st low high)

@@ -38,7 +38,7 @@ def test_t71_survival_and_zen_modes_are_registered_and_playable():
     assert "zen" in [str(x) for x in names]
 
     # Survival rises a garbage row after 8000ms
-    run("(define gs (fresh-game seed: 1 mode: 'survival))", env=env)
+    run("(define gs (started-game seed: 1 mode: 'survival))", env=env)
     run("(define gs2 (ok-value (step-time gs 8000)))", env=env)
     assert run("(memq 'garbage (map tag-of (game-journal gs2)))", env=env) is not False
 
@@ -46,19 +46,26 @@ def test_t71_survival_and_zen_modes_are_registered_and_playable():
     run(
         """
         (define gz
-          (let loop ((s (fresh-game seed: 1 mode: 'zen)) (i 0))
+          (let loop ((s (started-game seed: 1 mode: 'zen)) (i 0))
             (if (>= i 45)
                 s
                 (loop (ok-value (apply-command s (hard-drop))) (+ i 1)))))
         """,
         env=env,
     )
-    assert run("(phase-playing? gz)", env=env) is True
+    assert run("(playing? gz)", env=env) is True
 
     # Mongolian labels exist
     run("(set-locale! 'mn)", env=env)
     assert run("(tr 'mode-survival)", env=env) == "тэсвэр"
     assert run("(tr 'mode-zen)", env=env) == "чөлөөт дадлага"
+
+    # An unknown locale is refused by name; the session keeps its language.
+    run("(set-locale! 'en)", env=env)
+    err = run("(guard (e (#t e)) (set-locale! 'fr))", env=env)
+    assert err[0] == "unknown locale"
+    assert "en, mn" in err[2]
+    assert run("(symbol->string (current-locale))", env=env) == "en"
 
 
 def test_t72_new_campaigns_dig_master_and_speed_demon_exist():

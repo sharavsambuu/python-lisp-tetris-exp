@@ -127,7 +127,7 @@ context:
 
 ```scheme
 ;;; Campaigns, levels and mode presets, as data. Content, not code: a
-;;; *challenge* is a named match recipe — a mode, the options a menu hands
+;;; *current-challenge* is a named match recipe — a mode, the options a menu hands
 ;;; straight to `new-game`, and a one-line goal. ... nothing here knows a
 ;;; key, a screen, or the pipeline — so a new campaign, or a new "mode"
 ;;; (a challenge preset), is a diff to a list below and nothing else.

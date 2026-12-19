@@ -17,6 +17,12 @@ from __future__ import annotations
 MATRIX_WIDTH = 10
 MATRIX_HEIGHT = 20
 
+#: The hold gate's policy, mirrored from scheme/conductor/ai.scm
+#: (*hold-gate*, *hold-margin*, *hold-probe-columns*).
+HOLD_GATE = 0.5
+HOLD_MARGIN = 1.5
+HOLD_PROBE_COLUMNS = (2, 5, 7)
+
 _SPAWN_SHAPES = {
     "i": ((0, 1), (1, 1), (2, 1), (3, 1)),
     "o": ((0, 0), (1, 0), (0, 1), (1, 1)),
@@ -136,8 +142,15 @@ def _score_profile(ws, prof: list[int], holes: int, attack: int) -> float:
     )
 
 
-def _sweep_1ply(board, heights: list[int], name: str, oy: int, ws, xs=None) -> list[tuple[float, int, int, int]]:
+def _sweep_1ply_full(board, heights: list[int], name: str, oy: int, ws, xs=None):
+    """The 1-ply sweep carrying each placement's own profile:
+    ``(score, x, rot, ly, raised, attack, holes)``.
+
+    ``min(heights)`` is hoisted out of the loop, and the lookahead reuses
+    the profile/holes the sweep already built instead of recomputing them.
+    """
     rots = _ROTATIONS[name]
+    h_min = min(heights)
     results = []
     for rot in range(4):
         shape = rots[rot]
@@ -148,25 +161,31 @@ def _sweep_1ply(board, heights: list[int], name: str, oy: int, ws, xs=None) -> l
             if ly < 0:
                 continue
             raised = _raised_profile(heights, shape, x, ly)
-            h_min = min(heights)
             attack = min(raised) - h_min
             holes = _new_holes(heights, shape, x, ly)
             sc = _score_profile(ws, raised, holes, attack)
-            results.append((sc, x, rot, ly))
+            results.append((sc, x, rot, ly, raised, attack, holes))
     return results
 
 
+def _sweep_1ply(board, heights: list[int], name: str, oy: int, ws, xs=None) -> list[tuple[float, int, int, int]]:
+    """The sweep's public shape: ``(score, x, rot, ly)`` per fitted placement."""
+    return [cand[:4] for cand in _sweep_1ply_full(board, heights, name, oy, ws, xs)]
+
+
 def _weights_tuple(weights) -> tuple[float, float, float, float, float, float]:
-    # A plain sequence (what production passes) or a record: extract the
-    # numeric weights in plan order. Record fields are matched by name
-    # when the names are known — dict insertion order is not a contract.
-    if hasattr(weights, "fields"):
-        fields = weights.fields
+    """The six dials in plan order.
+
+    Accepts a plain sequence (production passes the conductor's six-element
+    list) or a shslisp Record — its ``fields`` is a POSITIONAL list, not a
+    dict, so a record's dials read in declaration order.
+    """
+    fields = getattr(weights, "fields", None)
+    if isinstance(fields, dict):
         keys = ("cleared", "holes", "bumpiness", "wells", "attack", "roof")
-        if all(k in fields for k in keys[:5]):
-            vals = [fields[k] for k in keys if k in fields]
-        else:
-            vals = list(fields.values())
+        vals = [fields[k] for k in keys if k in fields]
+    elif isinstance(fields, (list, tuple)):
+        vals = list(fields)
     else:
         vals = list(weights)
     while len(vals) < 6:
@@ -194,24 +213,24 @@ def host_best_placement(
     grid = [row.items if hasattr(row, "items") else row for row in raw_rows]
     heights = _column_heights(grid)
     oy = int(cur_y)
-    cands = _sweep_1ply(grid, heights, cur, oy, ws)
+    cands = _sweep_1ply_full(grid, heights, cur, oy, ws)
     if not cands:
         return False
 
     cands.sort(key=lambda item: item[0], reverse=True)
-    best_1ply_sc, best_x, best_rot, _ = cands[0]
+    best_1ply_sc, best_x, best_rot = cands[0][0], cands[0][1], cands[0][2]
 
     # Hold check, the Scheme search's own gate (ai-should-hold?): only a
     # cur piece scoring under 0.5 may be held away, and only when the
     # sampled alternate (x in 2, 5, 7 at spawn — best-1ply-score's cheap
     # probe) beats it by more than 1.5.
-    if can_hold and best_1ply_sc < 0.5:
+    if can_hold and best_1ply_sc < HOLD_GATE:
         alt = str(hold_name) if hold_name is not False else (str(next_name) if next_name is not False else "")
         if alt and alt != cur and alt in _ROTATIONS:
-            alt_cands = _sweep_1ply(grid, heights, alt, 0, ws, xs=(2, 5, 7))
+            alt_cands = _sweep_1ply(grid, heights, alt, 0, ws, xs=HOLD_PROBE_COLUMNS)
             if alt_cands:
                 alt_best = max(item[0] for item in alt_cands)
-                if alt_best > best_1ply_sc + 1.5:
+                if alt_best > best_1ply_sc + HOLD_MARGIN:
                     return [0, 0, True]
 
     k = int(lookahead_k)
@@ -221,19 +240,14 @@ def host_best_placement(
         # (In the Scheme search the same budget paces frames instead —
         # the kernel is instant, so candidate count is its only knob.)
         try:
-            k = min(k, max(1, int(budget)))
+            k = min(k, max(0, int(budget)))
         except (TypeError, ValueError):
             pass
     nxt = str(next_name) if next_name is not False else ""
     if k > 0 and nxt in _ROTATIONS:
         nxt_rots = _ROTATIONS[nxt]
         best_joint = None
-        h_min = min(heights)
-        for _, cx, crot, cly in cands[:k]:
-            shape1 = _ROTATIONS[cur][crot]
-            raised1 = _raised_profile(heights, shape1, cx, cly)
-            attack1 = min(raised1) - h_min
-            holes1 = _new_holes(heights, shape1, cx, cly)
+        for _, cx, crot, cly, raised1, attack1, holes1 in cands[:k]:
             prof1 = [max(0, h - attack1) for h in raised1] if attack1 > 0 else raised1
 
             p2_best = None

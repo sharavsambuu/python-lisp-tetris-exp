@@ -103,11 +103,11 @@ def step(env):
 
 
 def screen(env):
-    return run("*screen*", env)
+    return run("*current-screen*", env)
 
 
 def phase(env):
-    return run("(tag-of (game-phase *st*))", env)
+    return run("(tag-of (game-phase *game*))", env)
 
 
 def pump(env, keys):
@@ -128,21 +128,21 @@ def test_campaign_ladder_to_play(env):
     assert screen(env) == "play", "picking a campaign level did not start a match"
     assert phase(env) == "playing"
     # The recipe is the challenge's: a 5-line sprint.
-    assert run('(config-target-lines (game-config *st*))', env) == 5
+    assert run('(config-target-lines (game-config *game*))', env) == 5
 
 
 def test_play_controls_move_the_piece(env):
     """Movement keys land in the *kept* state, not a discarded one."""
     run('(start-match! \'marathon \'() \'free #f #f #f)', env)
     assert phase(env) == "playing"
-    x0 = run("(falling-x (game-active *st*))", env)
+    x0 = run("(piece-x (game-active-piece *game*))", env)
     pump(env, ["left", "left", "right"])
-    x1 = run("(falling-x (game-active *st*))", env)
+    x1 = run("(piece-x (game-active-piece *game*))", env)
     assert x1 == x0 - 1, f"three moves should net -1 column, {x0} -> {x1}"
     # A rotate turns the piece.
-    r0 = run("(falling-rot (game-active *st*))", env)
+    r0 = run("(piece-rot (game-active-piece *game*))", env)
     pump(env, ["up"])
-    r1 = run("(falling-rot (game-active *st*))", env)
+    r1 = run("(piece-rot (game-active-piece *game*))", env)
     assert r1 == (r0 + 1) % 4, "up did not rotate the piece"
 
 
@@ -161,11 +161,11 @@ def test_pause_resume_and_escape_to_title(env):
 def test_hold_and_drop_score(env):
     run('(start-match! \'marathon \'() \'free #f #f #f)', env)
     pump(env, ["space"])
-    assert run("(game-score *st*)", env) > 0, "a hard drop paid no points"
-    assert run("(game-active *st*)", env) is not None, "no piece spawned after the drop"
+    assert run("(game-score *game*)", env) > 0, "a hard drop paid no points"
+    assert run("(game-active-piece *game*)", env) is not None, "no piece spawned after the drop"
     # The hold: park the piece, then the swap is spent until the next lock.
     pump(env, ["c"])
-    assert run("(game-can-hold *st*)", env) is False, \
+    assert run("(game-hold-available? *game*)", env) is False, \
         "the second hold before a lock should be refused"
 
 
@@ -190,12 +190,12 @@ def test_game_over_returns_to_title(env):
 def test_menu_overlays_fit_the_window(env):
     """No overlay line on any screen is wider than the window."""
     run('(boot!)', env)
-    run('(set! *campaign* (campaign-by-id "ascent"))', env)
-    for scr, menu in [("title", None), ("campaign", "(campaign-menu *campaign*)"),
+    run('(set! *current-campaign* (campaign-by-id "ascent"))', env)
+    for scr, menu in [("title", None), ("campaign", "(campaign-menu *current-campaign*)"),
                       ("mode", "(mode-menu)"), ("level", "(level-menu)")]:
-        run("(set! *screen* '" + scr + ")", env)
+        run("(set! *current-screen* '" + scr + ")", env)
         if menu:
-            run("(set! *menu* " + menu + ")", env)
+            run("(set! *current-menu* " + menu + ")", env)
         for spec in run("(screen-overlay)", env):
             text = str(spec[0]).replace('"', "")
             w = run('(text-width "' + text + '" ' + str(spec[1]) + ")", env)

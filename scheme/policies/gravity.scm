@@ -35,8 +35,13 @@
     ;; director turns. The pace bends the curve (below 1 falls faster,
     ;; above 1 falls slower) and the floor still holds: a director can
     ;; never pace the well faster than one row a tick.
+    ;;
+    ;; Always exact: the pace is often inexact once the director moves it,
+    ;; but a duration is whole milliseconds. An inexact interval made the
+    ;; frame bank inexact forever after a single paced step.
     (define (paced-interval level pace)
-      (max curve-floor (* pace (drop-interval level))))
+      (max curve-floor
+           (exact (round (* pace (drop-interval level))))))
 
     ;; One frame of banking: add the frame's dt to the bank, and answer the
     ;; new bank together with how many whole ticks it now pays for. The

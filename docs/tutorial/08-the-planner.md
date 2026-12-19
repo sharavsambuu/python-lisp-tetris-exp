@@ -93,7 +93,7 @@ weights, which are data:
 
 ```scheme
 ;; the conductor's choice:
-(define *weights* (weights 2.0 2.5 0.5 0.6))
+(define *ai-weights* (weights 2.0 2.5 0.5 0.6))
 ```
 
 Because the weights are a value, chapter 9's tests can steer the planner, and
@@ -111,7 +111,7 @@ where it stopped:
 (define (best-placement st ws)
   (let ((key (piece-key st)))
     (when (not (equal? key *search-key*))
-      (set! *search-i* 0)
+      (set! *search-next-placement* 0)
       (set! *search-bx* 3)
       (set! *search-brot* 0)
       (set! *search-best* -1000000000)
@@ -119,10 +119,10 @@ where it stopped:
       ;; whole life — read them once, not four times a frame.
       (set! *search-hts* (column-heights (game-board st)))
       (set! *search-shapes*
-            (map (lambda (rot) (piece-cells (falling-name (game-active st)) rot))
+            (map (lambda (rot) (piece-cells (piece-kind (game-active-piece st)) rot))
                  (list 0 1 2 3)))
       (set! *search-key* key))
-    (let loop ((scored 0) (i *search-i*))
+    (let loop ((scored 0) (i *search-next-placement*))
 
 ## 8.3 The piece key: invalidating the plan
 
@@ -132,8 +132,8 @@ where it stopped:
   ;; the kind. A count alone is not enough: a hold swaps the active
   ;; piece without locking one, so the key would stay the same and the
   ;; plan would steer the new piece with the old piece's shape.
-  (list *lock-count*
-        (if (game-active st) (falling-name (game-active st)) #f)))
+  (list *pieces-locked*
+        (if (game-active-piece st) (piece-kind (game-active-piece st)) #f)))
 ```
 
 Caching a plan requires a cache key, and the *obvious* key (lock count) is
@@ -147,19 +147,19 @@ know what would invalidate it, and make that thing part of the key.
 
 ```scheme
 (define (ai-step!)
-  (when (and *ai* (phase-playing? *st*) (game-active *st*))
-    (let ((key (piece-key *st*)))
+  (when (and *ai-enabled?* (playing? *game*) (game-active-piece *game*))
+    (let ((key (piece-key *game*)))
       (when (not (equal? key *plan-key*))
         (set! *plan-key* key)
         (set! *plan-ready* #f))
       (when (not *plan-ready*)
-        (let ((plan (best-placement *st* *weights*)))
+        (let ((plan (best-placement *game* *ai-weights*)))
           (when (not (eq? plan 'pending))
             (set! *plan-x* (car plan))
             (set! *plan-rot* (cadr plan))
             (set! *plan-ready* #t))))
       (when *plan-ready*
-        (steer-to! *st* *plan-x* *plan-rot*)))))
+        (steer-to! *game* *plan-x* *plan-rot*)))))
 ```
 
 and `steer-to!` is a greedy walk: rotate until the rotation matches, move
@@ -205,10 +205,10 @@ AI is exercised through exactly the surface a player uses.
 *Next: [Testing a game with no mocks](09-testing.md) — the host as data.*
 
       (cond ((>= i 40)
-             (set! *search-i* i)
+             (set! *search-next-placement* i)
              (list *search-bx* *search-brot*))
             ((>= scored *best-per-frame*)
-             (set! *search-i* i)
+             (set! *search-next-placement* i)
              'pending)
             (else ...))))))
 ```
@@ -225,19 +225,19 @@ takes ~7 frames to fully plan (40 ÷ 6), which is free — the piece is falling
 anyway.
 
 The candidate generator the loop scores against is itself a pure probe from
-the pipeline — `landing-y-at`, the same function the ghost reads:
+the pipeline — `landing-row-at`, the same function the ghost reads:
 
 ```scheme
 ;; Where the piece would land if it were at column `x` in rotation `rot`
 ;; — the AI's pure probe. `#f` when that placement does not even fit at
 ;; the piece's current height (a rotation into a wall), which is how the
 ;; planner tells an impossible placement from a bad one.
-(define (landing-y-at state x rot)
-  (let* ((p (game-active state))
-         (name (falling-name p)))
-    (if (not (fits-at? state name rot x (falling-y p)))
+(define (landing-row-at state x rot)
+  (let* ((p (game-active-piece state))
+         (name (piece-kind p)))
+    (if (not (fits-at? state name rot x (piece-y p)))
         #f
-        (let loop ((y (falling-y p)))
+        (let loop ((y (piece-y p)))
           (if (fits-at? state name rot x (+ y 1))
               (loop (+ y 1))
               y)))))

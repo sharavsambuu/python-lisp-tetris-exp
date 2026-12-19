@@ -47,7 +47,7 @@ judged *shape*; the fifth judges *events*:
 ;; every column reaches it, so the count is exactly the rise of the
 ;; profile's minimum — before the clear collapses anything, which the
 ;; planner does not model.
-(define (completed-rows heights raised)
+(define (completed-row-count heights raised)
   (- (min-of raised) (min-of heights)))
 ```
 

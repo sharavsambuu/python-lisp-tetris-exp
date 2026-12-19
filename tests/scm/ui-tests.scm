@@ -42,17 +42,17 @@
 (load "testkit")
 (load "fake-host")
 
-;; The kit's recorder, sugared locally — define-syntax does not cross a
-;; file boundary in this loader, so the two-line sugar lives with its users.
+;; The kit's sugar, local to this suite — define-syntax does not cross a
+;; file boundary in this loader. `tk-check` is `test-equal`-backed (the
+;; failure diff is the runner's); `tk-assert` is `test-assert`-backed.
 (define-syntax tk-check
   (syntax-rules ()
     ((_ label expr expected)
-     (let ((actual expr) (wanted expected))
-       (tk-record! label (equal? actual wanted) actual wanted)))))
+     (tk-check-equal! label (lambda () expr) expected))))
 (define-syntax tk-assert
   (syntax-rules ()
     ((_ label expr)
-     (tk-record! label (if expr #t #f) expr #t))))
+     (tk-assert-true! label (lambda () expr)))))
 
 (import (scheme base)
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
@@ -67,8 +67,8 @@
 
 (tk-reset!)
 
-(define (screen) *screen*)
-(define (phase) (tag-of (game-phase *st*)))
+(define (screen) *current-screen*)
+(define (phase) (tag-of (game-phase *game*)))
 
 ;; A fresh shell: the fake host wiped, the window opened (as arcade-main
 ;; does), the shell booted. The window matters — the fit invariant reads it.
@@ -83,8 +83,8 @@
 ;; silently re-point a traversal at the wrong screen.
 (define (title-goto! row)
   (let loop ((n 0))
-    (cond ((eq? (car (menu-selected *menu*)) row) #t)
-          ((>= n (menu-count *menu*)) (error "title row not found" row))
+    (cond ((eq? (car (menu-selected *current-menu*)) row) #t)
+          ((>= n (menu-count *current-menu*)) (error "title row not found" row))
           (else (host-tap! "down") (loop (+ n 1))))))
 
 ;; The DSL has string-contains? but no prefix test; the cursor check wants
@@ -129,7 +129,7 @@
 ;; free play, language, quit. A ladder after QUIT reads as part of the exit
 ;; (Dig Master and Speed Demon once sat there).
 (tk-assert "the title groups the campaigns before the fixed rows"
-           (equal? (map (lambda (e) (car (cadr e))) (menu-entries *menu*))
+           (equal? (map (lambda (e) (car (cadr e))) (menu-entries *current-menu*))
                    (append (map (lambda (c) 'campaign) (campaigns))
                            '(versus free-play language quit))))
 
@@ -158,7 +158,7 @@
 ;; scales the type until every label fits its budget — a sprint match
 ;; exercises the widest gauge (ЗОРИЛТ) and the keys panel rows.
 (start-match! 'sprint (list (list 'target-lines 5)) 'free #f #f #f)
-(draw-game! *st*)
+(draw-game! *game*)
 (tk-assert "the mongolian HUD's painter calls fit"
            (every host-fits-window? *host-log*))
 (boot-fresh!)
@@ -184,7 +184,7 @@
            (every (lambda (ch)
                     (any (lambda (s) (string-contains? s (challenge-title ch)))
                          (host-text-strings)))
-                  (campaign-levels *campaign*)))
+                  (campaign-levels *current-campaign*)))
 (tk-assert "the ladder's every painter call fits"
            (every host-fits-window? *host-log*))
 
@@ -192,7 +192,7 @@
 (host-type! "down")
 (host-type! "return")
 (tk-check "the second challenge starts" (screen) 'play)
-(tk-check "its recipe is ten lines" (config-target-lines (game-config *st*)) 10)
+(tk-check "its recipe is ten lines" (config-target-lines (game-config *game*)) 10)
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the live match's HUD                                                     ;;
@@ -202,7 +202,7 @@
 
 (boot-fresh!)
 (start-match! 'marathon '() 'free #f #f #f)
-(draw-game! *st*)
+(draw-game! *game*)
 (for-each (lambda (label)
             (tk-assert (string-append "the HUD shows " label)
                        (member label (host-text-strings))))
@@ -213,6 +213,12 @@
            (any (lambda (s) (string-contains? s "HOLD")) (host-text-strings)))
 (tk-assert "the HUD's every painter call fits"
            (every host-fits-window? *host-log*))
+;; The solo legend shows the whole key table — no row is truncated away.
+(tk-assert "the solo keys panel lists every row"
+           (every (lambda (row)
+                    (any (lambda (s) (string-contains? s (tr (cadr row))))
+                         (host-text-strings)))
+                  command->key))
 ;; The panels draw the pieces themselves: mini shape cells (13-15px squares,
 ;; the board's are 25px) on the panels' side of the well — the queue as real
 ;; pieces, not spellings of them.
@@ -223,7 +229,7 @@
                        (>= (list-ref e 1) 400)))
                 *host-log*))
 (host-tap! "c")
-(draw-game! *st*)
+(draw-game! *game*)
 (tk-assert "a swap paints the held piece's shape"
            (any (lambda (e)
                   (and (eq? (car e) 'rect)
@@ -237,7 +243,7 @@
 ;; horizontal I read as a vertical one — the whole board turned ninety
 ;; degrees. Pin one bottom-left cell's exact pixel, on both duel origins.
 (let* ((b (board-place (make-board) 'i '((0 . 19))))
-       (g (game-with (fresh-game seed: 1) board: b active: #f))
+       (g (game-with (started-game seed: 1) board: b active-piece: #f))
        (cell (lay cell:))
        (x (lay board-x:))
        (y (+ (lay board-y:) (* 19 cell)))
@@ -268,15 +274,15 @@
 
 (boot-fresh!)
 (start-match! 'marathon '() 'free #f #f #f)
-(draw-game! *st*)
+(draw-game! *game*)
 (host-clock! 16 4)
 (host-run-frames! 4)      ; burn the start's dirty flag: a quiet board now
-(let ((y-before (falling-y (game-active *st*)))
+(let ((y-before (piece-y (game-active-piece *game*)))
       (frames-before (host-frame-count)))
   (host-clock! 16 70)                  ; ~1.1s idle: level 1 drops at 900ms
   (host-run-frames! 70)
   (tk-assert "idle gravity moved the piece"
-             (> (falling-y (game-active *st*)) y-before))
+             (> (piece-y (game-active-piece *game*)) y-before))
   (tk-assert "the idle fall repainted the screen"
              (> (host-frame-count) frames-before)))
 
@@ -292,7 +298,7 @@
 
 (boot-fresh!)
 (start-match! 'marathon '() 'free #f #f #f)
-(set! *ai* #f)
+(set! *ai-enabled?* #f)
 (define (result-unwrap-or r default)
   (if (result-ok? r) (ok-value r) default))
 (let craft ((i 0))
@@ -306,17 +312,17 @@
                                                 (filter (lambda (x) (not (= x 2)))
                                                         (iota matrix-width))))
                               (cdr ys))))))
-          (set! *st* (game-with *st* board: b active: (make-falling 'i 3 0 1))))
+          (set! *game* (game-with *game* board: b active-piece: (make-piece 'i 3 0 1))))
         (let drive ((j 0))
-          (let* ((p (game-active *st*))
-                 (done (and (= (falling-x p) 0) (= (falling-rot p) 1))))
+          (let* ((p (game-active-piece *game*))
+                 (done (and (= (piece-x p) 0) (= (piece-rot p) 1))))
             (cond (done
-                   (set! *st* (result-unwrap-or (apply-command *st* (hard-drop)) *st*)))
+                   (set! *game* (result-unwrap-or (apply-command *game* (hard-drop)) *game*)))
                   ((> j 8) (error "could not steer the crafted piece"))
                   (else
-                   (if (not (= (falling-rot p) 1))
-                       (set! *st* (result-unwrap-or (apply-command *st* (rotate-cw)) *st*))
-                       (set! *st* (result-unwrap-or (apply-command *st* (left)) *st*)))
+                   (if (not (= (piece-rot p) 1))
+                       (set! *game* (result-unwrap-or (apply-command *game* (rotate-cw)) *game*))
+                       (set! *game* (result-unwrap-or (apply-command *game* (left)) *game*)))
                    (drive (+ j 1))))))
         (craft (+ i 1)))
       #f))
@@ -351,24 +357,24 @@
                                           (filter (lambda (x) (not (= x 2)))
                                                   (iota matrix-width))))
                         (cdr cur))))))
-    (set! *st* (game-with *st* board: b active: (make-falling 'i 3 0 1))))
+    (set! *game* (game-with *game* board: b active-piece: (make-piece 'i 3 0 1))))
   (let drive ((j 0))
-    (let* ((p (game-active *st*))
-           (done (and (= (falling-x p) 0) (= (falling-rot p) 1))))
+    (let* ((p (game-active-piece *game*))
+           (done (and (= (piece-x p) 0) (= (piece-rot p) 1))))
       (cond (done
-             (set! *st* (result-unwrap-or (apply-command *st* (hard-drop)) *st*)))
+             (set! *game* (result-unwrap-or (apply-command *game* (hard-drop)) *game*)))
             ((> j 8) (error "could not steer the crafted piece"))
             (else
-             (if (not (= (falling-rot p) 1))
-                 (set! *st* (result-unwrap-or (apply-command *st* (rotate-cw)) *st*))
-                 (set! *st* (result-unwrap-or (apply-command *st* (left)) *st*)))
+             (if (not (= (piece-rot p) 1))
+                 (set! *game* (result-unwrap-or (apply-command *game* (rotate-cw)) *game*))
+                 (set! *game* (result-unwrap-or (apply-command *game* (left)) *game*)))
              (drive (+ j 1)))))))
 
 ;; A tetris opens the b2b chain: the popup pops in the chain's own color
 ;; and the speaker answers in kind.
 (boot-fresh!)
 (start-match! 'marathon '() 'free #f #f #f)
-(set! *ai* #f)
+(set! *ai-enabled?* #f)
 (craft-rows! '(16 17 18 19))
 (host-clock! 16 2)
 (host-run-frames! 2)
@@ -382,7 +388,7 @@
 ;; result screen and plays the little fanfare.
 (boot-fresh!)
 (start-match! 'sprint '((target-lines 1)) 'free #f #f #f)
-(set! *ai* #f)
+(set! *ai-enabled?* #f)
 (craft-rows! '(19))
 (host-clock! 16 2)
 (host-run-frames! 2)
@@ -432,14 +438,14 @@
 (tk-check "the duel re-opened the wide window" *host-window*
           (list duel-window-width window-height))
 (set! *host-log* '())
-(draw-duel! *duel* *persona*)
+(draw-duel! *current-duel* *opponent*)
 (tk-check "both wells show a next queue"
           (length (filter (lambda (s) (string=? s "NEXT"))
                           (host-text-strings)))
           2)
-;; The keys panel is the solo table's first eight rows; in the duel the
-;; AI toggle is inert, so advertising it would lie. The fight gets its own
-;; row list (steering + pause), never the solo toggles.
+;; The solo keys panel lists every row of the table (all twelve); in the
+;; duel the AI toggle is inert, so advertising it would lie. The fight gets
+;; its own row list (steering + pause), never the solo toggles.
 (tk-assert "the duel's hint does not advertise the solo AI toggle"
            (not (any (lambda (s) (string-contains? s "AI"))
                      (host-text-strings))))
@@ -449,7 +455,7 @@
 ;; the solo HUD obeys, with half the horizontal room.
 (set-locale! 'mn)
 (set! *host-log* '())
-(draw-duel! *duel* *persona*)
+(draw-duel! *current-duel* *opponent*)
 (tk-assert "the mongolian duel's painter calls fit"
            (every host-fits-window? *host-log*))
 (tk-assert "the duel hint stays out of the opponent's well"
@@ -466,12 +472,12 @@
            (every host-fits-window? *host-log*))
 ;; The pause veil is the full window's, not the solo 640's — the opponent's
 ;; half used to stay undimmed and the text centred over the left well. The
-;; key path is part of the test: a separate `*duel-paused*` flag that never
+;; key path is part of the test: a separate `*duel-paused?*` flag that never
 ;; touched the match's phase left the "PAUSED" arm dead.
 (host-tap! "p")
-(tk-assert "P pauses the duel" *duel-paused*)
+(tk-assert "P pauses the duel" *duel-paused?*)
 (set! *host-log* '())
-(set! *dirty* #t)
+(set! *repaint-needed?* #t)
 (host-run-frames! 1)
 (tk-assert "the paused veil covers the whole duel window"
            (any (lambda (e)

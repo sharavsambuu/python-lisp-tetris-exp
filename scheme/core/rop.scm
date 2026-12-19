@@ -9,15 +9,15 @@
 ;;; monad laws it pins are pinned here too by ``tests/test_scheme.py``).
 ;;;
 ;;; The one primitive is ``result-bind``: run the next arrow only on the
-;;; success rail. Everything else — map, bimap, fold, the fish, the do-notation
-;;; — is built on it, which is why there is exactly one place a short-circuit
-;;; can live.
+;;; success rail. Everything else — map, the fish, the do-notation — is built
+;;; on it, which is why there is exactly one place a short-circuit can live.
+;;; (The combinators no code ever used were pruned; the exported set is what
+;;; the game and its tests read.)
 
 (define-library (tetris result)
   (import (scheme base)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each)))
-  (export result?
-          result-ok?
+  (export result-ok?
           result-err?
           ok
           err
@@ -25,25 +25,11 @@
           err-reason
           result-pure
           result-map
-          result-map-err
-          result-map2
           result-bind
-          result-bimap
-          result-fold
           result-unwrap
           result-unwrap-or
-          result-unwrap-or-else
-          result-expect
-          result->list
           >=>
-          pipe-results
-          pipe-results-list
-          sequence-results
           traverse-results
-          ok-values
-          err-reasons
-          first-err
-          count-errs
           attempt)
 
   (begin
@@ -70,23 +56,9 @@
     (define (result-map r f)
       (if (result-ok? r) (ok (f (ok-value r))) r))
 
-    (define (result-map-err r f)
-      (if (result-err? r) (err (f (err-reason r))) r))
-
-    (define (result-map2 ra rb f)
-      (if (result-err? ra)
-          ra
-          (if (result-err? rb) rb (ok (f (ok-value ra) (ok-value rb))))))
-
     ;; THE one primitive. Every short-circuit in the game flows through here.
     (define (result-bind r f)
       (if (result-ok? r) (f (ok-value r)) r))
-
-    (define (result-bimap r on-ok on-err)
-      (if (result-ok? r) (ok (on-ok (ok-value r))) (err (on-err (err-reason r)))))
-
-    (define (result-fold r on-ok on-err)
-      (if (result-ok? r) (on-ok (ok-value r)) (on-err (err-reason r))))
 
     (define (result-pure v) (ok v))
 
@@ -97,24 +69,9 @@
     (define (result-unwrap-or r default)
       (if (result-ok? r) (ok-value r) default))
 
-    (define (result-unwrap-or-else r f)
-      (if (result-ok? r) (ok-value r) (f (err-reason r))))
-
-    (define (result-expect r message)
-      (if (result-ok? r) (ok-value r) (error message (err-reason r))))
-
-    (define (result->list r) (if (result-ok? r) (list (ok-value r)) '()))
-
-    (define (result-tags) (variant-tags 'result))
-
     ;; Kleisli composition: two arrows A -> Result become one.
     (define (>=> f g)
       (lambda (x) (result-bind (f x) g)))
-
-    (define (pipe-results-list x steps)
-      (fold (lambda (step acc) (result-bind acc step)) (ok x) steps))
-
-    (define (pipe-results x . steps) (pipe-results-list x steps))
 
     ;; Collections of Results.
     (define (sequence-results rs)
@@ -124,11 +81,6 @@
               (else (loop (cdr rs) (cons (ok-value (car rs)) acc))))))
 
     (define (traverse-results f xs) (sequence-results (map f xs)))
-
-    (define (ok-values rs) (map ok-value (filter result-ok? rs)))
-    (define (err-reasons rs) (map err-reason (filter result-err? rs)))
-    (define (first-err rs) (find result-err? rs))
-    (define (count-errs rs) (count result-err? rs))
 
     ;; A raising computation joins the railway.
     (define (attempt thunk)

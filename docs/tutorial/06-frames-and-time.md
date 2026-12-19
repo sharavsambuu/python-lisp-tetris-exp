@@ -28,29 +28,29 @@ The play screen's frame is `play-frame` in the conductor:
 ;; happened in) — and the state the events produced is SAVED, or the
 ;; player's keys would land in a discarded world — then the AI's one
 ;; step, then gravity, then the draw. A frame draws only when something
-;; happened — and `*dirty*` is read HERE, after the events, on purpose:
+;; happened — and `*repaint-needed?*` is read HERE, after the events, on purpose:
 ;; a pause keypress sets it mid-frame, and the veil must paint this
 ;; frame. Held-key repeats arrived in this frame's events, pumped by
 ;; the host on its own clock.
 (define (play-frame st)
   (let* ((dt (tick!))
          (evs (poll-events!)))
-    (set! *st* (apply-events st evs))
+    (set! *game* (apply-events st evs))
     (ai-step!)
-    (let-values (((st* time-moved) (step-time-v *st* dt)))
-      (set! *st* st*)
-      (view-fx-step! dt *st*)
-      (let* ((anything (or *dirty* time-moved
-                           (view-busy? *st*)
-                           (not (null? (game-journal *st*))))))
+    (let-values (((st* time-moved) (step-time-v *game* dt)))
+      (set! *game* st*)
+      (view-fx-step! dt *game*)
+      (let* ((anything (or *repaint-needed?* time-moved
+                           (view-busy? *game*)
+                           (not (null? (game-journal *game*))))))
         ;; The drained state is the state: `drain-journal!` answers the
         ;; record with the paper trail cleared, and losing that value
         ;; would re-count every old fact on every frame — the journal
         ;; must actually drain.
         (if anything
             (begin
-              (draw-game! *st*)
-              (set! *st* (drain-journal! *st*)))
+              (draw-game! *game*)
+              (set! *game* (drain-journal! *game*)))
             #f)))))
 ```
 
@@ -119,7 +119,7 @@ Three details that matter:
   simply not being stepped.
 - **A level change never loses milliseconds** — the remainder survives.
 - **The clock is also a mode condition**: an ultra's zero crosses into a
-  victory on the clock's own track, right here — the same `check-victory` the
+  victory on the clock's own track, right here — the same `announce-victory` the
   lock track uses.
 
 ## 6.3 The dt clamp
@@ -258,7 +258,7 @@ and "quit" is a fact the host observes.
    explain why the clamp lives in the host.
 1. Pause currently freezes gravity by not stepping. Make pause *also* freeze
    the ultra clock and prove it by stepping 100 paused frames and asserting
-   `game-clock` is unchanged.
+   `game-elapsed-ms` is unchanged.
 2. Raise `REPEAT_INTERVAL_MS` to 60 and add a test that a 500ms hold moves
    left exactly the right number of cells. Feel is a test now.
 3. The pump fires repeats even when the game is paused (the conductor ignores

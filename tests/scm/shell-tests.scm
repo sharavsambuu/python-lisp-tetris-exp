@@ -55,17 +55,17 @@
 (load "testkit")
 (load "fake-host")
 
-;; The kit's recorder, sugared locally — define-syntax does not cross a
-;; file boundary in this loader, so the two-line sugar lives with its users.
+;; The kit's sugar, local to this suite — define-syntax does not cross a
+;; file boundary in this loader. `tk-check` is `test-equal`-backed (the
+;; failure diff is the runner's); `tk-assert` is `test-assert`-backed.
 (define-syntax tk-check
   (syntax-rules ()
     ((_ label expr expected)
-     (let ((actual expr) (wanted expected))
-       (tk-record! label (equal? actual wanted) actual wanted)))))
+     (tk-check-equal! label (lambda () expr) expected))))
 (define-syntax tk-assert
   (syntax-rules ()
     ((_ label expr)
-     (tk-record! label (if expr #t #f) expr #t))))
+     (tk-assert-true! label (lambda () expr)))))
 
 (import (scheme base)
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
@@ -84,8 +84,8 @@
 ;;  helpers                                                                 ;;
 ;; --------------------------------------------------------------------- ;;
 
-(define (screen) *screen*)
-(define (phase) (tag-of (game-phase *st*)))
+(define (screen) *current-screen*)
+(define (phase) (tag-of (game-phase *game*)))
 
 ;; A fresh shell with the window open — the same ritual arcade-main does.
 (define (boot-fresh!)
@@ -104,8 +104,8 @@
 ;; silently re-point a traversal at the wrong screen.
 (define (title-goto! row)
   (let loop ((n 0))
-    (cond ((eq? (car (menu-selected *menu*)) row) #t)
-          ((>= n (menu-count *menu*)) (error "title row not found" row))
+    (cond ((eq? (car (menu-selected *current-menu*)) row) #t)
+          ((>= n (menu-count *current-menu*)) (error "title row not found" row))
           (else (host-tap! "down") (loop (+ n 1))))))
 
 ;; Slam pieces into the spawn column until top-out: no steering, a fat
@@ -120,7 +120,7 @@
 
 ;; Force the other terminal phase: a victory with the match's recipe kept.
 (define (win-now!)
-  (set! *st* (game-with *st* phase: (won))))
+  (set! *game* (game-with *game* phase: (won))))
 
 ;; --------------------------------------------------------------------- ;;
 ;;  the forward walks                                                       ;;
@@ -217,7 +217,7 @@
 (tk-check "r after a victory restarts" (screen) 'play)
 (tk-assert "the replayed match is live" (eq? (phase) 'playing))
 (tk-check "the replay kept its recipe"
-          (config-target-lines (game-config *st*)) 1)
+          (config-target-lines (game-config *game*)) 1)
 
 ;; The result screen reads the journal exactly once: a terminal fact is
 ;; announced on the frame it lands and never again, however long the
@@ -225,11 +225,11 @@
 ;; `drain-journal!` return value here repainted the screen and replayed
 ;; the victory every frame, machine-gun style.
 (boot-into! 'sprint '((target-lines 1)))
-(set! *st* (with-event (game-with *st* phase: (won)) (victory)))
+(set! *game* (with-event (game-with *game* phase: (won)) (victory)))
 (host-run-frames! 10)
 (tk-check "the victory is heard exactly once"
           (count (cut string=? "victory" <>) (host-sfx-names)) 1)
-(tk-assert "the result journal drained" (null? (game-journal *st*)))
+(tk-assert "the result journal drained" (null? (game-journal *game*)))
 
 ;; The over screen's movers are return, r and escape (q quits — see above).
 (boot-into! 'marathon '())
@@ -254,7 +254,7 @@
 ;;  the paint, not just the decision                                        ;;
 ;; --------------------------------------------------------------------- ;;
 ;;
-;; *screen* can be right while the window shows the old match: the leaving
+;; *current-screen* can be right while the window shows the old match: the leaving
 ;; frame used to repaint the result screen and SPEND the dirty flag, so the
 ;; title never painted — and a second ESC, landing on a logically-title
 ;; screen, quit the app. These checks read the fake host's draw log — the
@@ -271,12 +271,12 @@
 (tk-check "esc after a victory reaches the title" (screen) 'title)
 (tk-assert "the leaving frame presents nothing"
            (= (host-frame-count) before-leave-presents))
-(tk-assert "the leaving frame owes the title its paint" *dirty*)
+(tk-assert "the leaving frame owes the title its paint" *repaint-needed?*)
 (host-run-frames! 1)
 (tk-assert "the next frame paints the title"
            (member "SCHEME TETRIS"
                    (list-tail (host-text-strings) before-leave)))
-(tk-assert "the title's paint is paid" (not *dirty*))
+(tk-assert "the title's paint is paid" (not *repaint-needed?*))
 (define quiet-presents (host-frame-count))
 (host-run-frames! 3)
 (tk-assert "idle frames on the title paint nothing"
@@ -288,7 +288,7 @@
 (define before-return (length (host-ops 'text)))
 (host-tap! "return")
 (tk-check "return after a game over reaches the title" (screen) 'title)
-(tk-assert "return's leaving frame owes the paint too" *dirty*)
+(tk-assert "return's leaving frame owes the paint too" *repaint-needed?*)
 (host-run-frames! 1)
 (tk-assert "the title painted after the over screen"
            (member "SCHEME TETRIS"
@@ -303,12 +303,12 @@
 (boot-into! 'marathon '())
 (view-clear-beam! 'left '(1 2 3 4))     ; the award, by hand: the unit under
 (view-flash! '(255 255 0) 300)    ; test is the RESET, not the award
-(tk-assert "the beam is burning" (> *beam-ms* 0))
+(tk-assert "the beam is burning" (> *clear-beam-ms* 0))
 (show-screen! 'title (title-menu))        ; leave within the flash window
 (tk-assert "leaving to a menu douses the flash" (= *flash-ms* 0))
-(tk-assert "leaving to a menu douses the beam" (= *beam-ms* 0))
+(tk-assert "leaving to a menu douses the beam" (= *clear-beam-ms* 0))
 (start-match! 'marathon '() 'free #f #f #f)
-(tk-assert "a new match starts clean" (and (= *flash-ms* 0) (= *beam-ms* 0)))
+(tk-assert "a new match starts clean" (and (= *flash-ms* 0) (= *clear-beam-ms* 0)))
 (host-run-frames! 2)
 (tk-check "the fresh match is live" (phase) 'playing)
 
@@ -321,8 +321,8 @@
 (boot-fresh!)
 (start-match! 'bogus '() 'free #f #f #f)
 (tk-check "the refusal lands on the title" (screen) 'title)
-(tk-assert "the title menu was rebuilt" (> (menu-count *menu*) 0))
-(tk-assert "the title will paint" *dirty*)
+(tk-assert "the title menu was rebuilt" (> (menu-count *current-menu*) 0))
+(tk-assert "the title will paint" *repaint-needed?*)
 (host-tap! "return")
 (tk-check "return on the rebuilt title answers" (screen) 'campaign)
 
@@ -332,7 +332,7 @@
 (open-window! window-width window-height "cold-refused")
 (boot!)
 (tk-check "a refused cold boot lands on the title" (screen) 'title)
-(tk-assert "the cold-boot title has a menu" (> (menu-count *menu*) 0))
+(tk-assert "the cold-boot title has a menu" (> (menu-count *current-menu*) 0))
 (host-tap! "return")
 (tk-check "return on the cold-boot title answers" (screen) 'campaign)
 
@@ -349,7 +349,7 @@
 (host-clock! 16 12)               ; twelve more frames of the held key:
 (host-run-frames! 12)             ; DAS burns, then the repeats fire
 (tk-assert "a held arrow moved the cursor more than once"
-           (> (menu-cursor *menu*) 1))
+           (> (menu-cursor *current-menu*) 1))
 
 ;; One-shots stay one-shots: a held RETURN must not re-pick.
 (boot-fresh!)

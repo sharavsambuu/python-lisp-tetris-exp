@@ -15,7 +15,7 @@
 ;;; profile's keys are data (persona ids, level keys, mode labels),
 ;;; not a fixed CLI vocabulary, and JSON objects are string-keyed by
 ;;; nature. The conductor's own shapes convert at this boundary:
-;;; `*bests*` and `*done*` hold proper two-element lists (the campaign
+;;; `*best-scores*` and `*campaign-levels-won*` hold proper two-element lists (the campaign
 ;;; library's `assoc` contract), the document holds key-first entries.
 ;;; One representation note: the interpreter folds `(key . alist)`
 ;;; into the proper list `(key <alist…>)`, so a scalar entry is a true
@@ -48,6 +48,7 @@
 (import (scheme base)
         (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each)
                 (filter srfi-1:filter))
+        (srfi 89)
         (tetris locale))
 
 ;; The document, or #f before the first load. Every save refuses while
@@ -74,11 +75,9 @@
 ;;  The document, as values                                               ;;
 ;; --------------------------------------------------------------------- ;;
 
-(define (profile-ref doc key . default)
+(define* (profile-ref doc key (default: default #f))
   (let ((entry (assoc key doc)))
-    (cond (entry (cdr entry))
-          ((null? default) #f)
-          (else (car default)))))
+    (if entry (cdr entry) default)))
 
 (define (profile-set doc key value)
   ;; Pure: a new document with the key's value replaced — the same move
@@ -130,7 +129,7 @@
   ;; One shelf's restore, guarded: a shape the conversion cannot read
   ;; is that shelf's fresh start, not the boot's crash.
   (guard (e (#t (profile-note "bad shelf " key "; starting empty") '()))
-    (let ((v (profile-ref doc key '())))
+    (let ((v (profile-ref doc key default: '())))
       (if (list? v) (dotted->pairs v) '()))))
 
 ;; --------------------------------------------------------------------- ;;
@@ -169,9 +168,9 @@
   ;; The session state the document owns, restored into the conductor's
   ;; shapes. A locale on the command line still wins: boot! re-runs its
   ;; own `set-locale!` after this when the flag was carried.
-  (set! *bests* (shelf-pairs *profile* "bests"))
-  (set! *done*  (shelf-pairs *profile* "done"))
-  (let ((loc (profile-ref *profile* "locale" #f)))
+  (set! *best-scores* (shelf-pairs *profile* "bests"))
+  (set! *campaign-levels-won*  (shelf-pairs *profile* "done"))
+  (let ((loc (profile-ref *profile* "locale" default: #f)))
     (if (string? loc) (set-locale! (string->symbol loc)) #f)))
 
 (define (profile-sync-progress!)
@@ -179,8 +178,8 @@
   ;; settle — the one moment a match's outcome is final.
   (set! *profile*
         (profile-set (profile-set *profile*
-                                  "bests" (pairs->dotted *bests*))
-                     "done" (pairs->dotted *done*))))
+                                  "bests" (pairs->dotted *best-scores*))
+                     "done" (pairs->dotted *campaign-levels-won*))))
 
 (define (profile-record-locale!)
   ;; The language row cycled: the choice is rare and deliberate, so it

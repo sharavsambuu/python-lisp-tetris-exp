@@ -11,14 +11,16 @@
 
 (define-library (tetris bag)
   (import (scheme base)
-          (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each)) (tetris geometry))
+          (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
+          (srfi 158)
+          (tetris geometry))
   (export make-bag
           make-bag-with
           bag-queue
           bag-seed
           bag-next
           bag-peek
-          bag-refill-from
+          bag-generator
           bag-advance
           next-seed)
 
@@ -32,10 +34,6 @@
     (define (next-seed seed)
       (let ((next (modulo (* seed multiplier) modulus)))
         (if (= next 0) 1 next)))
-
-    ;; An integer in [0 n), from one generator step.
-    (define (random-below seed n)
-      (modulo (next-seed seed) n))
 
     ;; A shuffle expressed as a fold: walk the list, taking each pick from a
     ;; position drawn off the generator, building the shuffled bag on the way.
@@ -82,6 +80,17 @@
     ;; The next n piece names, without consuming them. A peek into the future.
     (define (bag-peek st n)
       (take (car st) n))
+
+    ;; The queue as a generator: deals the future without consuming it
+    ;; (`bag-next` stays the domain's source of truth). The view reads the
+    ;; next queue with `(generator->list (gtake (bag-generator bag) 3))`.
+    (define (bag-generator bag)
+      (make-coroutine-generator
+       (lambda (yield)
+         (let loop ((st bag))
+           (let-values (((piece next) (bag-next st)))
+             (yield piece)
+             (loop next))))))
 
     ;; The seed half of the bag state — the generator's position. A replay
     ;; reads it instead of reaching into the pair: the representation is

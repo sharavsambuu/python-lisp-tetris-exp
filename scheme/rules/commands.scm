@@ -44,7 +44,7 @@
         ((rotate-cw) "rotate-cw")
         ((rotate-ccw) "rotate-ccw")
         ((hard-drop) "hard-drop")
-        ((hold-piece) "hold")
+        ((hold-piece) "hold-piece")
         ((restart) "restart")
         (else "unknown")))
 
@@ -66,21 +66,24 @@
         (,_ #f)))
 
     ;; The inverse map, for the controls hint on the play screen: each row is
-    ;; (key label). The *screen* keys (menu navigation, the AI and ghost
-    ;; toggles) are the conductor's vocabulary, but a control table is one
-    ;; table, wherever the keys are dispatched. Shift swaps — either shift,
-    ;; the thumb-side key most swap-hands reach — and c stays for habit.
+    ;; (key locale-key). The locale key names the row's translation in
+    ;; `(tetris locale)` — there is no English label here to rename, so a
+    ;; translation can never be orphaned by a wording change. The *current-screen*
+    ;; keys (menu navigation, the AI and ghost toggles) are the conductor's
+    ;; vocabulary, but a control table is one table, wherever the keys are
+    ;; dispatched. Shift swaps — either shift, the thumb-side key most
+    ;; swap-hands reach — and c stays for habit.
     (define command->key
-      '(("left/right" "move")
-        ("down" "soft drop")
-        ("up / x" "rotate cw")
-        ("z" "rotate ccw")
-        ("space" "hard drop")
-        ("shift / c" "hold")
-        ("p" "pause")
-        ("a" "AI on/off")
-        ("g" "ghost on/off")
-        ("r" "restart")
-        ("return" "select")
-        ("esc" "back / menu"))))
+      '(("left/right" key-move)
+        ("down" key-soft-drop)
+        ("up / x" key-rotate-cw)
+        ("z" key-rotate-ccw)
+        ("space" key-hard-drop)
+        ("shift / c" key-hold)
+        ("p" key-pause)
+        ("a" key-ai-on-off)
+        ("g" key-ghost-on-off)
+        ("r" key-restart)
+        ("return" key-select)
+        ("esc" key-back-menu))))
 )

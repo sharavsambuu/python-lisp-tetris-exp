@@ -91,13 +91,13 @@ lever from chapter 19, now wired.
 The duel frame reads like the discipline it inherited:
 
 ```scheme
-(set! *duel* (duel-with-left *duel*
-               (duel-events (duel-left *duel*) evs)))  ; keys first
-(set! *duel* (duel-with-right *duel*
+(set! *current-duel* (duel-with-left *current-duel*
+               (duel-events (duel-left *current-duel*) evs)))  ; keys first
+(set! *current-duel* (duel-with-right *current-duel*
                (ai-step-match! ...)))                 ; the AI's step
-(set! *duel* (duel-advance *duel* dt))                 ; the world moves
+(set! *current-duel* (duel-advance *current-duel* dt))                 ; the world moves
 (duel-award! 'left ...) (duel-award! 'right ...)       ; facts award
-(set! *duel* (duel-exchange *duel*))                   ; the net lands
+(set! *current-duel* (duel-exchange *current-duel*))                   ; the net lands
 ```
 
 Advance and exchange are deliberately two calls: gravity writes its own

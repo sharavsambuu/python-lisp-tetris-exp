@@ -39,7 +39,8 @@ pip install -r requirements-dev.txt
 ```
 
 Modes: `marathon` (endless), `sprint` (`target-lines`), `ultra`
-(`time-limit`), `cheese` (`cheese-rows`), `survival` (a garbage row
+(`time-limit`), `cheese` (`cheese-rows`, at least one row — a dig needs
+something to dig), `survival` (a garbage row
 every eight seconds), `zen` (endless practice — a spawn that does not
 fit clears the well instead of ending the match). The title menu groups
 the campaigns (each a ladder) at the top, then versus, free play and the
@@ -87,23 +88,33 @@ scheme/
 │   ├── commands.scm          (tetris commands) — the closed command set + keymap
 │   ├── kicks.scm             (tetris kicks)    — SRS wall-kick tables
 │   ├── scoring.scm           (tetris scoring)  — awards, combo, back-to-back
-│   └── pipeline.scm          (tetris rules)    — the Kleisli transition layer
+│   ├── pipeline.scm          (tetris rules)    — the Kleisli transition layer
+│   └── pipeline/             included parts: gates, probes, arrows, garbage, gravity, commands
 ├── versus/duel.scm           (tetris duel)     — two matches, one fight (above rules)
 ├── content/campaign.scm      (tetris campaign) — challenges, ladders, progress
 ├── content/roster.scm        (tetris roster)   — the personas, as content
 ├── content/locale.scm        (tetris locale)   — every player string, as data
 ├── policies/gravity.scm      (tetris gravity)  — pacing curves
 ├── presentation/fx.scm       the effects rail: flash and shake (edge)
-├── presentation/view.scm     the painter (edge module)
+├── presentation/view.scm     the painter (edge module); view/ holds its included parts
 ├── conductor/effects.scm     the effects rail: speaker policy, screen awards (edge)
 ├── conductor/screens.scm     the menu values, the screens, the menu input (edge)
 ├── conductor/input.scm       the key dispatch: events, keys, repeats (edge)
 ├── conductor/profile.scm     the session memory: load, settle, save (edge)
 ├── conductor/duel.scm        the duel conductor: the fight, the leash (edge)
-├── conductor/ai.scm          the AI: budgeted search, steering, hold (edge)
+├── conductor/ai.scm          the AI: budgeted search, steering, hold (edge); ai/ holds its parts
 ├── conductor/arcade.scm      the conductor: session state, lifecycle, loop (edge)
 └── main.scm                  loads contexts in order, runs (arcade-main)
 ```
+
+The three biggest modules are thin fronts that `include` named parts beside
+them (`presentation/view/`, `rules/pipeline/`, `conductor/ai/`) — textual
+inclusion in one scope, so a part is a table of contents the loader enforces
+(see [`docs/decisions/008-module-and-test-shape.md`](docs/decisions/008-module-and-test-shape.md)).
+
+The vocabulary this code speaks in — the metaphors (rail, leash, journal,
+well) and the canonical words for values (`row`, `piece`, `landing-row`,
+`back-to-back?`) — is mapped in [`docs/glossary.md`](docs/glossary.md).
 
 # What is being flexed
 
@@ -139,6 +150,8 @@ scheme/
     <> -1 0)`).
   - **SRFI 28** — `format` (`~a`) renders mode bounds, campaign keys, and
     menu scoreboard labels cleanly.
+  - **SRFI 27** — `random-integer` seeds a fresh match (`new-seed`); the
+    domain's own Lehmer generator stays the replayable stream.
   - **SRFI 64** — backs `tests/scm/testkit.scm` (`test-begin`/`test-assert`/
     `test-end`) so the Scheme suites run through a standard test runner.
   - **SRFI 88** — keywords name the layout table (`cell:`, `board-x:`), the
@@ -165,6 +178,16 @@ scheme/
   REPLs and scripts; `main()` prints multi-frame Scheme tracebacks via
   `LispError.format_traceback()`; and `profile_scheme()` wraps
   `shslisp.evaluator.measure_calls` for per-procedure call-count profiling.
+- **Per-frame budgets, the public way.** `arcade-frame!` wraps each frame in
+  `(call-with-step-budget frame-steps-budget arcade-step!)` — the DSL's own
+  door for a scoped step budget — so the hang detector is per frame and
+  the host reaches into no interpreter internals.
+- **Records and keywords for the shapes that carry state**: the game, the
+  falling piece, the weights, the menu, the director/leash knobs, the
+  challenges and campaigns, and the mode config are records; the key table
+  carries locale keys directly (no label slugifying). The vocabulary is in
+  [`docs/glossary.md`](docs/glossary.md), the decisions in
+  [`docs/decisions/`](docs/decisions/README.md).
 - **The director.** A second loop over the match: `(tetris telemetry)` reads
   the stack's pressure off the game value (pure probes, documented ranges),
   `(tetris director)` turns a pressure reading into a pace multiplier
@@ -215,13 +238,13 @@ Said plainly, because a demo that hides its ceiling is a sales pitch:
   and event pump are native; the *game* is not.
 - **The step budget is per frame.** The DSL's step budget is a hang
   detector scoped to one root evaluation, and the whole session is one
-  root evaluation (`arcade-main`'s loop) — so the host resets the
-  counter in `tick!`, once per frame, and `FRAME_STEPS_BUDGET`
-  (5M) bounds a single frame. An endless loop in a frame dies with a
-  `LispBudgetError`; a session runs forever under fresh counts. The
-  reset touches the pinned DSL's thread-local internals (there is no
-  public handle yet); if the internals move, the getattr chain degrades
-  to the old session-length semantics rather than crashing.
+  root evaluation (`arcade-main`'s loop) — so the conductor wraps every
+  frame in `(call-with-step-budget frame-steps-budget ...)` (`arcade-frame!`),
+  and a 5M-step ceiling bounds a single frame. An endless loop in a frame
+  dies with a `LispBudgetError`; a session runs forever under fresh counts.
+  The host sets the DSL's root budget to the same number; the per-frame
+  door is the public Scheme one, so nothing reaches into the interpreter's
+  internals.
 - **One runtime, pinned.** The game runs on one interpreter, pinned to
   one commit of one repository. That is deliberate — the DSL is the
   whole runtime, and a HEAD change can break it — but it does mean the

@@ -183,7 +183,7 @@ and one counter-rule — **a fact per moment, never a fact per tick**, and
   distinction: a repeat is a tick, so it goes quiet (chapter 14.2's
   `loud?`/`paid?` split, which is also what let the player's descent stop
   borrowing the slide's timbre). And it cost a spokesman *again* — with the
-  journal silent, `*dirty*` had to become the paint gate's witness to a
+  journal silent, `*repaint-needed?*` had to become the paint gate's witness to a
   glide, or the piece would have frozen exactly as it had the first time.
 
 The pairing of the last two scars is the takeaway: silencing a channel does

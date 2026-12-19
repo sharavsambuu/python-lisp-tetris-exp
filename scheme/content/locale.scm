@@ -25,14 +25,14 @@
   (import (scheme base)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
           (srfi 28)
-          (srfi 125))
+          (srfi 125)
+          (srfi 152))
   (export tr
           tr-fmt
           tr-or
           set-locale!
           cycle-locale!
           current-locale
-          locale-names
           locale-label)
 
   (begin
@@ -194,7 +194,14 @@
 
     (define (set-locale! code)
       (let loop ((specs locale-specs) (i 0))
-        (cond ((null? specs) #f)
+        (cond ((null? specs)
+               ;; An unknown locale is refused by name — the same discipline
+               ;; the mode parser keeps: a typo names the valid set.
+               (raise (list "unknown locale" code
+                            (string-append
+                             "try one of: "
+                             (string-join (map symbol->string (locale-names))
+                                          ", ")))))
               ((eq? (car (car specs)) code)
                (set! *locale-index* i)
                (rebuild-cache!)

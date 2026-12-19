@@ -22,41 +22,35 @@
           (srfi 89)
           (tetris result)
           (tetris geometry) (tetris board) (tetris bag) (tetris modes))
-  (export phase?
-          make-falling
-          falling?
-          falling-name
-          falling-x
-          falling-y
-          falling-rot
-          event?
-          make-game
-          game?
+  (export make-piece
+          piece-kind
+          piece-x
+          piece-y
+          piece-rot
           game-phase
           game-board
-          game-active
+          game-active-piece
           game-hold
-          game-can-hold
+          game-hold-available?
           game-bag
           game-score
           game-lines
           game-level
-          game-bank
+          game-gravity-bank
           game-config
           game-combo
-          game-b2b
-          game-clock
-          game-pace
+          game-back-to-back?
+          game-elapsed-ms
+          game-pace-multiplier
           game-lock-ms
           game-lock-resets
           game-journal
           game-with
-          phase-playing?
-          phase-over?
-          phase-won?
-          phase-paused?
-          phase-title?
-          phase-live?
+          playing?
+          over?
+          won?
+          paused?
+          title?
           title
           playing
           paused
@@ -83,7 +77,7 @@
           with-events
           journal-drained
           new-game
-          fresh-game
+          started-game
           spawn-into)
 
   (begin
@@ -94,47 +88,40 @@
     ;; Phase questions, answered by dispatch and never by reaching into a
     ;; tag: the library scope sees only its imports, and the matcher is the
     ;; evaluator's own.
-    (define (phase-playing? s)
+    (define (playing? s)
       (variant-match (game-phase s)
         ((playing) #t)
         (else #f)))
 
-    (define (phase-over? s)
+    (define (over? s)
       (variant-match (game-phase s)
         ((over) #t)
         (else #f)))
 
-    (define (phase-won? s)
+    (define (won? s)
       (variant-match (game-phase s)
         ((won) #t)
         (else #f)))
 
-    (define (phase-paused? s)
+    (define (paused? s)
       (variant-match (game-phase s)
         ((paused) #t)
         (else #f)))
 
-    (define (phase-title? s)
+    (define (title? s)
       (variant-match (game-phase s)
         ((title) #t)
         (else #f)))
 
-    ;; A match that is still going: the gate every live-match transition
-    ;; shares. A won or over match is a result to read, not a world to steer.
-    (define (phase-live? s)
-      (variant-match (game-phase s)
-        ((playing) #t)
-        (else #f)))
-
     ;; A falling piece: its name, where its box sits, which rotation. Position
     ;; is the box origin, so a piece's cells are geometry's business.
-    (define-record-type falling
-      (make-falling name x y rot)
-      falling?
-      (name falling-name)
-      (x falling-x)
-      (y falling-y)
-      (rot falling-rot))
+    (define-record-type piece
+      (make-piece name x y rot)
+      piece?
+      (name piece-kind)
+      (x piece-x)
+      (y piece-y)
+      (rot piece-rot))
 
     ;; The journal's vocabulary — one closed set, named in the docstring.
     ;; `level-up` and `victory` are the progression facts: the speaker and
@@ -154,7 +141,7 @@
                           (soft-dropped)
                           (rotated)
                           (hold-swapped)
-                          (cleared rows)
+                          (cleared rows back-to-back?)
                           (scored points)
                           (combo n)
                           (b2b)
@@ -179,19 +166,19 @@
       game?
       (phase game-phase)
       (board game-board)
-      (active game-active)
+      (active game-active-piece)
       (hold game-hold)
-      (can-hold game-can-hold)
+      (can-hold game-hold-available?)
       (bag game-bag)
       (score game-score)
       (lines game-lines)
       (level game-level)
-      (bank game-bank)
+      (bank game-gravity-bank)
       (config game-config)
       (combo game-combo)
-      (b2b game-b2b)
-      (clock game-clock)
-      (pace game-pace)
+      (b2b game-back-to-back?)
+      (clock game-elapsed-ms)
+      (pace game-pace-multiplier)
       (lock-ms game-lock-ms)
       (lock-resets game-lock-resets)
       (journal game-journal))
@@ -201,37 +188,44 @@
     (define (game-with s . kvs)
       (if (null? kvs)
           s
-          (let ((p (game-phase s)) (b (game-board s)) (a (game-active s))
-                (h (game-hold s)) (c (game-can-hold s)) (g (game-bag s))
+          (let ((p (game-phase s)) (b (game-board s)) (a (game-active-piece s))
+                (h (game-hold s)) (c (game-hold-available? s)) (g (game-bag s))
                 (sc (game-score s)) (ln (game-lines s)) (lv (game-level s))
-                (bk (game-bank s)) (cf (game-config s)) (co (game-combo s))
-                (bb (game-b2b s)) (cl (game-clock s)) (pc (game-pace s))
+                (bk (game-gravity-bank s)) (cf (game-config s)) (co (game-combo s))
+                (bb (game-back-to-back? s)) (cl (game-elapsed-ms s)) (pc (game-pace-multiplier s))
                 (lms (game-lock-ms s)) (lr (game-lock-resets s))
                 (j (game-journal s)))
             (let loop ((rest kvs))
-              (if (null? rest)
-                  (make-game p b a h c g sc ln lv bk cf co bb cl pc lms lr j)
-                  (let ((k (car rest)) (v (cadr rest)))
-                    (cond ((eq? k clock:) (set! cl v))
-                          ((eq? k bank:) (set! bk v))
-                          ((eq? k active:) (set! a v))
-                          ((eq? k board:) (set! b v))
-                          ((eq? k journal:) (set! j v))
-                          ((eq? k lock-ms:) (set! lms v))
-                          ((eq? k lock-resets:) (set! lr v))
-                          ((eq? k phase:) (set! p v))
-                          ((eq? k hold:) (set! h v))
-                          ((eq? k can-hold:) (set! c v))
-                          ((eq? k bag:) (set! g v))
-                          ((eq? k score:) (set! sc v))
-                          ((eq? k lines:) (set! ln v))
-                          ((eq? k level:) (set! lv v))
-                          ((eq? k config:) (set! cf v))
-                          ((eq? k combo:) (set! co v))
-                          ((eq? k b2b:) (set! bb v))
-                          ((eq? k pace:) (set! pc v))
-                          (else (error "game-with: unknown keyword" k)))
-                    (loop (cddr rest))))))))
+              (cond
+                ((null? rest)
+                 (make-game p b a h c g sc ln lv bk cf co bb cl pc lms lr j))
+                ((null? (cdr rest))
+                 ;; A keyword without a value is a caller typo, named rather
+                 ;; than a raw `cadr` crash.
+                 (raise (list "game-with: keyword without a value" (car rest))))
+                (else
+                 (let ((k (car rest)) (v (cadr rest)))
+                   (case k
+                     ((elapsed-ms:) (set! cl v))
+                     ((gravity-bank:) (set! bk v))
+                     ((active-piece:) (set! a v))
+                     ((board:) (set! b v))
+                     ((journal:) (set! j v))
+                     ((lock-ms:) (set! lms v))
+                     ((lock-resets:) (set! lr v))
+                     ((phase:) (set! p v))
+                     ((hold:) (set! h v))
+                     ((hold-available?:) (set! c v))
+                     ((bag:) (set! g v))
+                     ((score:) (set! sc v))
+                     ((lines:) (set! ln v))
+                     ((level:) (set! lv v))
+                     ((config:) (set! cf v))
+                     ((combo:) (set! co v))
+                     ((back-to-back?:) (set! bb v))
+                     ((pace-multiplier:) (set! pc v))
+                     (else (error "game-with: unknown keyword" k)))
+                   (loop (cddr rest)))))))))
 
     ;; Journal one event, newest first.
     (define (with-event s ev)
@@ -262,17 +256,16 @@
              (level (if start-level
                         start-level
                         (config-starting-level config))))
-        (if (not (and (exact? level) (integer? level)
-                      (>= level 1) (<= level 999)))
-            (raise (list "starting level expects an exact integer between 1 and 999"
-                         level))
-            #f)
-        (let ((b (if (cheese-config? config)
-                     (cheese-board seed (config-cheese-rows config))
-                     (make-board))))
-        (let-values (((queue seed*) (make-bag-into seed)))
+        (unless (and (exact? level) (integer? level)
+                     (>= level 1) (<= level 999))
+          (raise (list "starting level expects an exact integer between 1 and 999"
+                       level)))
+        (let ((board (if (cheese-config? config)
+                         (cheese-board seed (config-cheese-rows config))
+                         (make-board))))
+          (define-values (queue seed*) (make-bag-into seed))
           (make-game (title)
-                     b
+                     board
                      #f
                      #f
                      #t
@@ -288,42 +281,42 @@
                      1
                      0
                      0
-                     '())))))
+                     '()))))
 
     ;; The one spawn law: a piece goes into the well only where it fits.
     ;; Folding it in anyway would let the first lock write over settled
     ;; cells. A fit plants the piece (and resets its lock counter — every
     ;; spawn is a new piece's first breath); a miss in zen clears the
     ;; stack and plants it there; a miss anywhere else is the over phase,
-    ;; announced like every other death. The boot (fresh-game) and every
+    ;; announced like every other death. The boot (started-game) and every
     ;; lock and hold in the rules layer come through here, so top-out has
     ;; exactly one definition.
     (define (spawn-into state name bag)
-      (let ((p (make-falling name (spawn-x-for name) spawn-y 0)))
+      (let ((p (make-piece name (spawn-x-for name) spawn-y 0)))
         (if (cells-fit? (game-board state)
                         (cells-at name 0 (spawn-x-for name) spawn-y))
-            (ok (with-event (game-with state active: p bag: bag
+            (ok (with-event (game-with state active-piece: p bag: bag
                                        lock-ms: 0 lock-resets: 0)
                             (spawned name)))
             (if (eq? (config-mode-tag (game-config state)) 'zen)
-                (ok (with-event (game-with state board: (make-board) active: p bag: bag
+                (ok (with-event (game-with state board: (make-board) active-piece: p bag: bag
                                            lock-ms: 0 lock-resets: 0)
                                 (spawned name)))
-                (ok (with-event (game-with state active: p bag: bag phase: (over)
+                (ok (with-event (game-with state active-piece: p bag: bag phase: (over)
                                            lock-ms: 0 lock-resets: 0)
                                 (game-over)))))))
 
     ;; A game that is already falling: what the conductor boots into, and what
     ;; the tests use to skip the title screen. The boot obeys the one spawn
     ;; law above — a full cheese well boots as a match already lost.
-    (define (fresh-game . args)
+    (define (started-game . args)
       (let ((g (apply new-game args)))
         (let-values (((piece bag) (bag-next (game-bag g))))
           (let ((s (result-unwrap-or (spawn-into (game-with g journal: '()) piece bag) g)))
             ;; spawn-into keeps the phase it is handed (in the pipeline
             ;; that is already `playing`); a boot hands it `title`, and a
             ;; boot that fit is a match already falling.
-            (if (phase-over? s) s (game-with s phase: (playing)))))))
+            (if (over? s) s (game-with s phase: (playing)))))))
 
     ;; make-bag plumbing: the seed in, a queue plus the next seed out.
     (define (make-bag-into seed)

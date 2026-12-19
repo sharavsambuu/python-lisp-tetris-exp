@@ -27,7 +27,6 @@
           (tetris geometry) (tetris board) (tetris bag) (tetris modes) (tetris game)
           (tetris rules))
   (export make-duel
-          duel?
           duel-left
           duel-right
           duel-winner
@@ -98,30 +97,36 @@
     (define (combo-attack-rows n)
       (cond ((< n 2) 0)
             ((> n 8) combo-attack-cap)
-            (else (cdr (assq n combo-attack-table)))))
+            (else (let ((row (assq n combo-attack-table)))
+                    ;; A gap in the table sends nothing, never crashes.
+                    (if row (cdr row) 0)))))
 
     ;; The chain's bonus: a Tetris on the heels of a Tetris sends one
-    ;; extra row — the chain is worth more than its parts.
+    ;; extra row — the chain is worth more than its parts. It rides the
+    ;; `cleared` fact's own back-to-back flag, so EVERY linked Tetris sends
+    ;; it (the `(b2b)` fact stays the edge's chain-opening announcement).
     (define b2b-attack-bonus 1)
 
     ;; ---------------------------------------------------------------- ;;
     ;;  Reading a side's journal                                          ;;
     ;; ---------------------------------------------------------------- ;;
 
-    ;; What one side's unspent facts would send: each `(cleared rows)`
-    ;; through the table, each `(combo n)` through the escalation, each
-    ;; `(b2b)` at its bonus. Pure — the journal is read here, drained by
-    ;; the exchange.
+    ;; What one side's unspent facts would send: each `(cleared rows
+    ;; back-to-back?)` through the table (plus the chain's bonus when the
+    ;; flag says the Tetris continued the chain), each `(combo n)` through
+    ;; the escalation. Pure — the journal is read here, drained by the
+    ;; exchange.
     (define (journal-attack table st)
       (let loop ((facts (game-journal st)) (acc 0))
         (if (null? facts)
             acc
             (variant-match (car facts)
-              ((cleared rows)
+              ((cleared rows back-to-back?)
                (loop (cdr facts)
-                     (+ acc (attack-rows-for-clear table (length rows)))))
+                     (+ acc
+                        (attack-rows-for-clear table (length rows))
+                        (if back-to-back? b2b-attack-bonus 0))))
               ((combo n) (loop (cdr facts) (+ acc (combo-attack-rows n))))
-              ((b2b) (loop (cdr facts) (+ acc b2b-attack-bonus)))
               (else (loop (cdr facts) acc))))))
 
     ;; ---------------------------------------------------------------- ;;
@@ -140,29 +145,31 @@
     ;; After the garbage lands, the win condition reads the phases: a side
     ;; whose match is over has topped out, and its opponent takes the
     ;; duel. A decided duel stays decided however often the exchange
-    ;; reruns. If both sides are somehow down, the right's top-out
-    ;; answers to the left — deterministic either way.
+    ;; reruns: a re-run returns the duel untouched — no drain, no garbage
+    ;; on a finished fight. If both sides are somehow down, the right's
+    ;; top-out answers to the left — deterministic either way.
     (define (duel-exchange d)
-      (let* ((l (duel-left d))
-             (r (duel-right d))
-             (la (journal-attack
-                  (attack-table-for (config-mode-tag (game-config l))) l))
-             (ra (journal-attack
-                  (attack-table-for (config-mode-tag (game-config r))) r))
-             (l0 (journal-drained l))
-             (r0 (journal-drained r))
-             (differ (- la ra)))
-        (let* ((l1 (if (and (< differ 0) (not (phase-over? l0)))
-                       (result-unwrap-or (receive-garbage l0 (- differ)) l0)
-                       l0))
-               (r1 (if (and (> differ 0) (not (phase-over? r0)))
-                       (result-unwrap-or (receive-garbage r0 differ) r0)
-                       r0))
-               (d1 (duel-with-right (duel-with-left d l1) r1)))
-          (cond ((duel-winner d) d1)
-                ((phase-over? r1) (wrap-duel l1 r1 'left))
-                ((phase-over? l1) (wrap-duel l1 r1 'right))
-                (else d1)))))
+      (if (duel-winner d)
+          d
+          (let* ((l (duel-left d))
+                 (r (duel-right d))
+                 (la (journal-attack
+                      (attack-table-for (config-mode-tag (game-config l))) l))
+                 (ra (journal-attack
+                      (attack-table-for (config-mode-tag (game-config r))) r))
+                 (l0 (journal-drained l))
+                 (r0 (journal-drained r))
+                 (differ (- la ra)))
+            (let* ((l1 (if (and (< differ 0) (not (over? l0)))
+                           (result-unwrap-or (receive-garbage l0 (- differ)) l0)
+                           l0))
+                   (r1 (if (and (> differ 0) (not (over? r0)))
+                           (result-unwrap-or (receive-garbage r0 differ) r0)
+                           r0))
+                   (d1 (duel-with-right (duel-with-left d l1) r1)))
+              (cond ((over? r1) (wrap-duel l1 r1 'left))
+                    ((over? l1) (wrap-duel l1 r1 'right))
+                    (else d1))))))
 
     ;; One tick of the two worlds: both matches take `dt` of world time —
     ;; gravity, the clock, the victory checks, each on its own track — but

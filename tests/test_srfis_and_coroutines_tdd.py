@@ -56,9 +56,9 @@ def _make_arcade_env():
 def test_t91_arcade_coroutine_search_yields_pending_and_finishes_plan():
     env = _make_arcade_env()
     run("(import (tetris game) (tetris plan))", env=env)
-    run("(define g (fresh-game seed: 1))", env=env)
+    run("(define g (started-game seed: 1))", env=env)
     run("(define ws (weights 2.0 2.8 0.6 0.7 1.6 0.9))", env=env)
-    run("(search-reset! g (list 0 (falling-name (game-active g))))", env=env)
+    run("(begin-search! g (list 0 (piece-kind (game-active-piece g))))", env=env)
     run("(define coro (make-search-coro g ws 10))", env=env)
 
     steps = []

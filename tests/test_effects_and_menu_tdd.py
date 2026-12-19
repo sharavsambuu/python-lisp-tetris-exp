@@ -53,7 +53,7 @@ def _make_view_env():
 def test_t81_directional_shake_alternates_across_frames():
     env, _ = _make_view_env()
     run("(import (tetris game))", env=env)
-    run("(define g (fresh-game seed: 1))", env=env)
+    run("(define g (started-game seed: 1))", env=env)
     run("(view-reset!)", env=env)
     run("(view-shake! 4.0)", env=env)
 
@@ -71,7 +71,7 @@ def test_t81_directional_shake_alternates_across_frames():
 def test_t82_clear_particles_drop_trail_and_lock_flash_render_and_decay():
     env, draw_log = _make_view_env()
     run("(import (tetris game))", env=env)
-    run("(define g (fresh-game seed: 1))", env=env)
+    run("(define g (started-game seed: 1))", env=env)
     run("(view-reset!)", env=env)
 
     run("(view-drop-trail! 'left 10)", env=env)

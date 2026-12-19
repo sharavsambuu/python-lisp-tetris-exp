@@ -73,14 +73,14 @@ an error object with a stack trace; it is data the catcher renders.
 The full path is short enough to walk. The menu's level picker is off by one
 keystroke and asks for mode `'sprintt`:
 
-1. `start-match!` calls `fresh-game` with `mode: 'sprintt`, which calls
+1. `start-match!` calls `started-game` with `mode: 'sprintt`, which calls
    `config-from`, which calls `mode-from-name`.
 2. `mode-from-name`'s `case` has no `sprintt` arm → `unknown-mode-error` →
    the condition is raised: `("unknown mode" sprintt "try one of: marathon,
    sprint, ultra, cheese")`.
 3. The raise unwinds — *nothing* has been built: no bag shuffled, no board
-   allocated, no `*screen*` moved.
-4. The `guard` in `start-match!` catches it, sets `*screen*` back to
+   allocated, no `*current-screen*` moved.
+4. The `guard` in `start-match!` catches it, sets `*current-screen*` back to
    `'title`, and prints:
 
    ```
@@ -104,12 +104,12 @@ player pressed the key (`conductor/arcade.scm`):
 ;; message instead of dying.
 (define (start-match! mode-name options origin challenge key index)
   (guard (e (#t
-             (set! *screen* 'title)
+             (set! *current-screen* 'title)
              (display "match refused: ")
              (display (describe-condition e))
              (newline)))
-    (let ((seed (or *seed* (new-seed))))
-      (set! *st* (fresh-game seed: seed mode: mode-name options: options))
+    (let ((seed (or *pending-seed* (new-seed))))
+      (set! *game* (started-game seed: seed mode: mode-name options: options))
       ...)))
 ```
 
@@ -164,7 +164,7 @@ and the setter is a `case` that answers *closures*:
   '((starting-level  (1 999))
     (target-lines    (1 999))
     (time-limit      (1 9999))
-    (cheese-rows     (0 20))))
+    (cheese-rows     (1 20))))
 
 (define (option-setter k)
   (case k

@@ -156,9 +156,10 @@ def test_long_session_outlives_the_default_step_budget():
 
 def test_game_env_keeps_a_per_frame_budget():
     """The regression fence, flipped: the host's env must NOT set a
-    session-length step budget. The budget is per frame — `tick!` resets
-    the counter — so the ceiling stays a real hang detector instead of a
-    2e9 rubber stamp that no honest program could ever trip.
+    session-length step budget. The budget is per frame — the conductor's
+    `arcade-frame!` wraps each frame in `(call-with-step-budget ...)` — so
+    the ceiling stays a real hang detector instead of a 2e9 rubber stamp
+    that no honest program could ever trip.
     """
     import os
 
@@ -183,9 +184,10 @@ def test_game_env_keeps_a_per_frame_budget():
 
 def test_step_budget_is_a_per_frame_ceiling(tmp_path):
     """The mechanism the fix relies on, proved cheaply, on the REAL host:
-    `tick!` resets the step counter once per frame, so a ceiling that could
-    never carry 120 painted frames as one sum carries each of them — while
-    an endless loop inside one frame (no `tick!`, no reset) still trips.
+    the conductor's `arcade-frame!` wraps each frame in
+    `(call-with-step-budget frame-steps-budget ...)`, so a ceiling that
+    could never carry 120 painted frames as one sum carries each of them —
+    while an endless loop inside a frame budget still trips the detector.
     """
     import os
 
@@ -222,11 +224,11 @@ def test_step_budget_is_a_per_frame_ceiling(tmp_path):
 
         session = "(let loop ((i 0))" \
                   "  (if (< i 120)" \
-                  "      (begin (set! *dirty* #t) (arcade-step!) (loop (+ i 1)))" \
+                  "      (begin (set! *repaint-needed?* #t) (arcade-frame!) (loop (+ i 1)))" \
                   "      i))"
 
         # Far below one old-style session, far above one honest frame: the
-        # per-frame reset carries 120 frames across it; the old per-form
+        # per-frame budget carries 120 frames across it; the old per-form
         # budget tripped inside the first ten.
         shslisp.evaluator.STEPS_BUDGET = 100_000
         try:
@@ -235,12 +237,11 @@ def test_step_budget_is_a_per_frame_ceiling(tmp_path):
         finally:
             shslisp.evaluator.STEPS_BUDGET = ph.FRAME_STEPS_BUDGET
 
-        # The detector still detects: an endless loop inside one frame —
-        # tick! never called, so the counter never resets — dies at the
-        # budget with a Lisp error, not never.
+        # The detector still detects: an endless loop under a small
+        # per-frame budget dies at the budget with a Lisp error, not never.
         shslisp.evaluator.STEPS_BUDGET = 100_000
         try:
-            run("(let loop () (loop))", env)
+            run("(call-with-step-budget 10000 (lambda () (let loop () (loop))))", env)
             raised = False
         except LispBudgetError:
             raised = True
@@ -330,7 +331,7 @@ def test_painter_paints():
     # overlay veil covers the whole window on a menu screen, dimming the
     # furniture — so the corner reads as the veil, not the background.
     run('(boot!)', env)
-    assert run("*screen*", env) == "title", "boot did not land on the title"
+    assert run("*current-screen*", env) == "title", "boot did not land on the title"
     run("(draw-screen!)", env)
     surf = pygame.display.get_surface()
     assert surf.get_at((5, 5))[:3] == (10, 10, 16), "menu veil missing"
@@ -338,22 +339,22 @@ def test_painter_paints():
     # Menu traversal: walk the title cursor to Free play by its value (the
     # campaigns lead the menu, so a down-count would be a moving target),
     # then pick it, pick a mode, start.
-    for _ in range(int(run("(menu-count *menu*)", env))):
-        if str(run("(car (menu-selected *menu*))", env)) == "free-play":
+    for _ in range(int(run("(menu-count *current-menu*)", env))):
+        if str(run("(car (menu-selected *current-menu*))", env)) == "free-play":
             break
         run('(menu-key! "down")', env)
     else:
         raise AssertionError("the title has no Free play row")
     run('(menu-key! "return")', env)   # pick it
-    assert run("*screen*", env) == "mode", "free play did not open the mode list"
+    assert run("*current-screen*", env) == "mode", "free play did not open the mode list"
     run('(menu-key! "return")', env)   # marathon
-    assert run("*screen*", env) == "level", "mode pick did not open the level picker"
+    assert run("*current-screen*", env) == "level", "mode pick did not open the level picker"
     run('(menu-key! "return")', env)   # level 1
-    assert run("*screen*", env) == "play", "the level pick did not start a match"
+    assert run("*current-screen*", env) == "play", "the level pick did not start a match"
 
     # A match is live and its frame paints the whole picture.
-    assert run("(phase-playing? *st*)", env) is True
-    run("(play-frame *st*)", env)
+    assert run("(playing? *game*)", env) is True
+    run("(play-frame *game*)", env)
     assert surf.get_at((5, 5))[:3] == (16, 16, 22), "background not painted"
     assert surf.get_at((188, 58))[:3] == (110, 110, 135), "well frame missing"
     assert surf.get_at((30, 60))[:3] == (32, 32, 44), "hold panel missing"

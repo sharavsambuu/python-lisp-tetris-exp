@@ -19,6 +19,8 @@ from shslisp.reader import read_all
 
 ROOT = Path(__file__).resolve().parent.parent
 TUTORIAL = ROOT / "docs" / "tutorial"
+#: Docs outside the tutorial whose ```scheme fences are fenced the same way.
+DOCS = (ROOT / "docs" / "design-patterns.md",)
 
 #: Names the game used to have and no longer does (the renames of decision
 #: 006, the variant refactors, the AI search's rewrite). A snippet that
@@ -49,9 +51,10 @@ RETIRED = (
 
 
 def _scheme_blocks():
-    """Every ```scheme fence in the tutorial, with its file and line."""
+    """Every ```scheme fence in the tutorial and the fenced docs, with file and line."""
     blocks = []
-    for path in sorted(TUTORIAL.glob("*.md")):
+    paths = sorted(TUTORIAL.glob("*.md")) + [p for p in DOCS if p.exists()]
+    for path in paths:
         text = path.read_text(encoding="utf-8")
         for match in re.finditer(r"```scheme\n(.*?)```", text, re.S):
             line = text[: match.start()].count("\n") + 1
@@ -65,6 +68,13 @@ BLOCKS = _scheme_blocks()
 def test_the_tutorial_has_scheme_blocks():
     """The extractor found the chapters — a moved directory is loud."""
     assert len(BLOCKS) > 100, f"only {len(BLOCKS)} scheme blocks found"
+
+
+def test_the_fenced_docs_have_scheme_blocks():
+    """The design-patterns doc is fenced too — a missing file is loud."""
+    names = {name for name, _, _ in BLOCKS}
+    for doc in DOCS:
+        assert doc.name in names, f"{doc.name} has no scheme blocks (or is missing)"
 
 
 @pytest.mark.parametrize("name,line,source", BLOCKS, ids=[f"{n}:{l}" for n, l, _ in BLOCKS])

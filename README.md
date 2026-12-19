@@ -281,4 +281,8 @@ the rules the code keeps, and the checklist for a change. The tutorial's
 [reading paths](docs/tutorial/README.md) pick a route by the time you have;
 [`docs/tutorial/25-the-dialect.md`](docs/tutorial/25-the-dialect.md) says what
 is R7RS, what is an SRFI, and what is shslisp's own; the exercises are
-answered in [`docs/tutorial/answers.md`](docs/tutorial/answers.md).
+answered in [`docs/tutorial/answers.md`](docs/tutorial/answers.md). Coming
+from an OOP language? [`docs/design-patterns.md`](docs/design-patterns.md)
+walks the GoF catalogue pattern by pattern and shows what replaces each one
+here — functions, values, closed vocabularies and a macro instead of a class
+hierarchy.

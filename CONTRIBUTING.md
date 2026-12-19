@@ -7,15 +7,19 @@ page is the map.
 ## The reading order
 
 1. **`README.md`** — what the game is, how to run it, the seam.
-2. **[`docs/tutorial/README.md`](docs/tutorial/README.md)** — 26 chapters with
+2. **[`docs/tutorial/README.md`](docs/tutorial/README.md)** — 27 chapters with
    a **reading-path table** at the top (30 minutes / half a day / a weekend /
    "just the Scheme" / "porting to Racket"). Start there, not here.
 3. **[`docs/glossary.md`](docs/glossary.md)** — the vocabulary: the railway,
    the well, the journal, the rail, the leash, the conductor, the seam.
-4. **[`docs/decisions/`](docs/decisions/README.md)** — nine short records of
+4. **[`docs/decisions/`](docs/decisions/README.md)** — ten short records of
    choices the code makes on purpose (and the traps: argument order,
    `eq?` vs `equal?` on tagged values, prompts vs SDL's main thread).
-5. **`scheme/`** — read the pure core first (`domain/`, `rules/`, `content/`,
+5. **[`docs/design-patterns.md`](docs/design-patterns.md)** — the GoF
+   catalogue, pattern by pattern: what an OOP team would write and what this
+   codebase does instead. Coming from Java/C#/C++, read this after the
+   glossary.
+6. **`scheme/`** — read the pure core first (`domain/`, `rules/`, `content/`,
    `versus/`), then the edge (`conductor/`, `presentation/`).
 
 ## Running it

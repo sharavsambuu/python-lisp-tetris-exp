@@ -38,6 +38,10 @@ Pick the route that matches the time you have.
 The exercises are answered in [answers.md](answers.md) — short answers and
 hints, not a second copy of the book; try the exercise first.
 
+Coming from an OOP language? [`../design-patterns.md`](../design-patterns.md)
+is the companion reference: the GoF catalogue pattern by pattern, and the
+code this repo uses instead of each one.
+
 ### Part I — Foundations (how the two worlds meet)
 
 | # | Chapter | You learn |

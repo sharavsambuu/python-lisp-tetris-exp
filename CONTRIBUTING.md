@@ -19,7 +19,9 @@ page is the map.
    catalogue, pattern by pattern: what an OOP team would write and what this
    codebase does instead. Coming from Java/C#/C++, read this after the
    glossary.
-6. **`scheme/`** — read the pure core first (`domain/`, `rules/`, `content/`,
+6. **[`docs/risks.md`](docs/risks.md)** — the Lisp-curse risks: the dialect's
+   remedy and what remains of it.
+7. **`scheme/`** — read the pure core first (`domain/`, `rules/`, `content/`,
    `versus/`), then the edge (`conductor/`, `presentation/`).
 
 ## Running it
@@ -80,15 +82,15 @@ These are not style preferences — tests enforce most of them:
 3. **Edge last.** `conductor/` owns screens, keys, the session; `presentation/`
    paints. Keep the fence: no host name in the pure tree.
 4. **Write it down** if the choice was a choice: a short record in
-   `docs/decisions/` (see the existing nine for the shape).
+   `docs/decisions/` (see the existing ten for the shape).
 5. **Keep the docs true.** If you rename or remove an identifier, the tutorial
    snippet test will tell you which chapter quotes it.
 
 ## Notes
 
-- `docs/task-ledger.local.md` is a **local-only** working document (it matches
-  `*.local.md` in `.gitignore`); the durable record is `docs/decisions/` and
-  the tutorial.
+- `*.local.md` files are **local-only** working notes and stay out of git
+  (`.gitignore`); the durable record is `docs/decisions/`, `docs/risks.md`
+  and the tutorial.
 - The interpreter (`shslisp`) is a separate repository, pulled from git by
   `requirements-dev.txt`. `docs/tutorial/25-the-dialect.md` says exactly which
   forms are R7RS, which are SRFIs, and which are shslisp's own.

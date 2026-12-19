@@ -53,5 +53,5 @@ first table.
 - The `phase` questions (`playing?`, `over?`, …) are the
   closed-vocabulary predicates over the `phase` variant; `rules`' `playing?`
   additionally requires a falling piece.
-- The rename protocol and the open decisions live in the local task ledger
-  (`docs/task-ledger.local.md`, git-ignored).
+- Decisions live in [`docs/decisions/`](decisions/README.md); the dialect
+  risks (the Lisp curse) are in [`docs/risks.md`](risks.md).

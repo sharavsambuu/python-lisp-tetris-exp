@@ -4,7 +4,7 @@
 28 (`format`), 64 (the test kit), 88 (keywords), 89 (`define*`), 125
 (locale hash table), 152 (`string-join`, `string-prefix?`), 158 + 190
 (generators/coroutines — the AI search), 197 (`chain` in one-shot
-pipelines only), 241 (`match`). **Added in Wave 9:** 145 (`assume`, available to the game's top-level code through the DSL profile), 194 + 252 (the property suite, `tests/scm/property-tests.scm`).
+pipelines only), 241 (`match`). **Added with the guardrails (shslisp 0.3.3):** 145 (`assume`, available to the game's top-level code through the DSL profile), 194 + 252 (the property suite, `tests/scm/property-tests.scm`).
 
 **Not used, on purpose.**
 - **SRFI 160 homogeneous vectors** — the domain's profiles are 10-element
@@ -15,8 +15,8 @@ pipelines only), 241 (`match`). **Added in Wave 9:** 145 (`assume`, available to
 - **SRFI 197 `chain` in hot paths** — a `chain` step pays its macro
   expansion on every call (~0.7 ms against ~0.03 ms of plain arithmetic in
   the per-cell pixel math).
-- **SRFI 226** — not used at all. A prompt was the frame's batch abort for
-  one session (W7-01), but in shslisp 0.3.2 `call-with-continuation-prompt`
+- **SRFI 226** — not used at all. A prompt was the frame's batch abort for a
+  while, but in shslisp 0.3.2 `call-with-continuation-prompt`
   runs its thunk on a fresh Python thread (the cooperative fiber), and SDL
   requires the window's video calls on the thread that created the window:
   the window went "Not Responding". The batch abort is a raised sentinel

@@ -274,6 +274,10 @@ Said plainly, because a demo that hides its ceiling is a sales pitch:
   series exists to get a contributor over that wall; without it, the
   bus factor on this code is small.
 
+The dialect risks that remain — the Lisp-curse side of the story — are in
+[`docs/risks.md`](docs/risks.md): what the remedy is and what could still go
+wrong.
+
 # Reading it
 
 New here? [`CONTRIBUTING.md`](CONTRIBUTING.md) is the map: the reading order,

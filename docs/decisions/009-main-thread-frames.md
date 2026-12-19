@@ -1,6 +1,6 @@
 # 009 — Frames stay on the main thread (SRFI 226 prompt → raised sentinel)
 
-**What happened.** W7-01 wrapped each frame in a SRFI 226 prompt
+**What happened.** An earlier version wrapped each frame in a SRFI 226 prompt
 (`call-with-continuation-prompt` / `abort-current-continuation`) so a key
 that changes the screen could end the rest of the event batch. It worked —
 every test was green — and it made the game window **unresponsive**: Windows
@@ -42,7 +42,8 @@ is nothing to abort, and nothing is raised).
 **Fence.** `tests/test_menu_transitions.py::test_frames_stay_on_the_main_thread`
 replaces `poll-events!` with a spy and asserts the frame's call runs on
 `threading.main_thread()`; the window probe (Win32 `IsHungAppWindow` +
-`SendMessageTimeout`) is what found the bug and is recorded in the ledger.
+`SendMessageTimeout`) is what found the bug (the probe is a local script, not
+a test).
 
 **Rule of thumb.** SRFI 226 prompts and SRFI 18 fibers are edge tools only
 (decision 004) — and at this edge, where SDL owns the window, a fiber is a

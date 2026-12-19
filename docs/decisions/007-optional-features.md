@@ -17,7 +17,7 @@ global cell (`prelude.scm:450-457`), not fiber-local, so a `parameterize`
 that yields inside its extent leaks. The locale stays a module index + hash
 table; non-yielding extents only if ever converted.
 
-**Non-goals recorded in the task ledger:** SRFI 160 homogeneous vectors for
+**Non-goals (also not adopted).** SRFI 160 homogeneous vectors for
 the domain, SRFI 18 for parallelism, SRFI 197 `chain` in hot paths, SRFI 226
 inside pure libraries, `delay`/`force`/`memoize` for the hot caches,
 `cond-expand`/threading macros, `call/cc` where `every`/`find` already exit

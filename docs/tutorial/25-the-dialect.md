@@ -50,7 +50,7 @@ conductor files do not need to.
 | 241 | `match` — the keymap, the award tables, `scoring-policy-for` | preloaded in the interaction env |
 | 145 | `assume` — the assumption that compiles out unless `SHS_DEBUG` is set | preloaded by the DSL profile (`debug` feature) |
 | 194 | `make-random-integer-generator`, `with-random-source` — the property suite's inputs | `(import (srfi 194))` (tests only) |
-| 252 | `test-property` — a rule over a hundred generated inputs | `(import (srfi 252))` (tests only) |
+| 252 | `test-property` — a rule over generated inputs (25–100 runs) | `(import (srfi 252))` (tests only) |
 
 The two *preloaded* ones are still standard SRFIs — a library that used
 them would write `(import (srfi 241))`; the top level gets them for free

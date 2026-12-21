@@ -317,8 +317,8 @@ machine is testable as data: `(equal? (game-phase g) (paused))`.
 
 **What it prevents.** No `Phase` interface, no five classes, no delegation
 boilerplate; adding a phase is a constructor and every `variant-match` that
-was exhaustive is now loud (the optional `SHS_LINT` lint in shslisp 0.3.3
-warns or raises at load time when a declared union's case is missing).
+was exhaustive is now loud (the `SHS_LINT=strict` lint the suites run under
+raises at load time when a declared union's case is missing).
 
 ### 3.2 Visitor — `variant-match` is the visitor
 
@@ -743,7 +743,7 @@ Here is what carries that weight instead:
 |---|---|
 | `interface` / abstract base class | a closed `define-variant` + functions over it; or a higher-order function |
 | `enum` | `define-variant` (one declaration, constructors, `tag-of`, a tag table) |
-| exhaustive `switch` | `variant-match` (refuses to fall through, naming the tag and the declared cases) — plus the opt-in `SHS_LINT` load-time lint in shslisp 0.3.3 |
+| exhaustive `switch` | `variant-match` (refuses to fall through, naming the tag and the declared cases) — plus the `SHS_LINT=strict` load-time lint the suites and CI run under |
 | `instanceof` / downcast | `variant-match` / `match`; `tag-of` when a tag is all you need |
 | checked exceptions | `(tetris result)` — `ok` / `err`, `>=>`, `result-bind`; `raise`/`guard` with named irritants for the rest |
 | `null` / `Optional<T>` | `#f` from probes; `(err refusal)`; `result-unwrap-or` |
@@ -752,7 +752,7 @@ Here is what carries that weight instead:
 | unit tests for types | property tests (`tests/scm/property-tests.scm`, SRFI 252 over SRFI 194) + contracts + the parity sweep |
 | access modifiers / module boundaries | `define-library` export lists + the purity fence (`tests/test_scheme.py`) |
 | `static final` constants | `define` — records are immutable by convention |
-| a build that fails on a missing case | the suite: `variant-match` raises at run time; `SHS_LINT=strict` raises at load time |
+| a build that fails on a missing case | the suite: `variant-match` raises at run time; `SHS_LINT=strict` (on in the suites and CI) raises at load time |
 
 The important line is the last one. A dynamic language does not get
 exhaustiveness for free: it gets it from **closing the vocabulary** and from
@@ -806,8 +806,8 @@ codebase.
 | SRFI 152 `string-join` | a hand-rolled join loop | `modes.scm`, `campaign.scm` error hints |
 | SRFI 64 test runner | a home-grown assertion framework | `tests/scm/testkit.scm` |
 | SRFI 145 `assume` | an `assert` that stays in release | preloaded by shslisp 0.3.3's DSL profile; the cheap check for the hot paths a contract is too heavy for |
-| SRFI 194 + SRFI 252 | the "we tested it on one example" claim | `tests/scm/property-tests.scm`: four rules × 100 generated inputs |
-| `define/contract` + `contracts-enabled?` (this repo) | `assert` / `Preconditions.checkArgument` / an interface's javadoc | `board-place`, `pressure`, `placement-score`, `landing-row/from-heights*` |
+| SRFI 194 + SRFI 252 | the "we tested it on one example" claim | `tests/scm/property-tests.scm`: thirteen properties, 25–100 generated runs each |
+| `define/contract` + `contracts-enabled?` (this repo) | `assert` / `Preconditions.checkArgument` / an interface's javadoc | the nine boundary functions: `board-place`, `pressure`, `placement-score`, `landing-row/from-heights*`, `landing-row-at`, `bag-peek`, `receive-garbage`, `director-pace`, `leash-throttle` |
 | `(tetris result)` (`ok` / `err` / `>=>` / `result-bind`) | checked exceptions, the Null Object, Chain of Responsibility | every transition in `rules/pipeline/` |
 | `parameterize` + `make-parameter` | a configuration singleton / a DI container | `contracts-enabled?` (the contract switch), scoped in tests and measured runs |
 | `guard` / `raise` with irritants | a hierarchy of exception classes | refusals from `modes.scm`, the conductor's messages, `contract-violation` |

@@ -120,7 +120,7 @@ code this repo uses instead of each one.
 
 | # | Chapter | You learn |
 |---|---------|-----------|
-| 27 | [Contracts: the guardrail](27-contracts.md) | `requires` / `ensures` on a function, blame-carrying violations, the switch that turns checks off, the opt-in `variant-match` lint, the property suite, and what a contract is not (a proof) |
+| 27 | [Contracts: the guardrail](27-contracts.md) | `requires` / `ensures` on a function, blame-carrying violations, the switch that turns checks off, the `variant-match` lint (on in the suites and CI), the property suite, and what a contract is not (a proof) |
 
 ## What the root README flexes → where the series teaches it
 

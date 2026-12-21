@@ -69,9 +69,9 @@ the `variant-match` exhaustiveness lint runs in the suites and both CI jobs
 (`SHS_LINT=strict` raises for a partial match with no `else` — it cannot be
 shslisp's default, because a plain list shaped like a tagged value is
 indistinguishable from one), SRFI 194 + 252 power `tests/scm/property-tests.scm`
-(thirteen properties over generated inputs — the four boundary laws, probe
-parity, command purity, the bag's permutation, the pressure range, plus the
-invariant of the game value and the laws the comments state: the bank
+(thirteen properties over generated inputs — the four boundary laws: probe
+parity, command purity, the bag's permutation, the pressure range; the
+invariant of the game value; and the laws the comments state: the bank
 conserves time, garbage rides the world up, the duel's exchange lands the net,
 a decided duel stays decided), and SRFI 145 `assume` is preloaded by the DSL
 profile for the invariants a contract is too heavy for.

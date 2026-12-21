@@ -259,9 +259,9 @@ helpers across the codebase:
 226; `0.3.2` added `(srfi 241)`. The pin is now `shslisp 0.3.3`, which adds the
 guardrail pieces: **145** (`assume` — the assertion that compiles out unless
 `SHS_DEBUG` is set; preloaded by the DSL profile), **194 + 252** (random data
-generators and property testing — `tests/scm/property-tests.scm` runs four
-properties over generated inputs), and the opt-in `variant-match`
-exhaustiveness lint (`SHS_LINT`, chapter 27).
+generators and property testing — `tests/scm/property-tests.scm` runs thirteen
+properties over generated inputs), and the `variant-match` exhaustiveness lint
+(`SHS_LINT=strict` in the suites and CI, chapter 27).
 
 ## 12.8 The judgment calls, in one table
 

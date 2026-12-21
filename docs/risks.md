@@ -43,7 +43,7 @@ literacy" wall) are in the README's [Known limits](../README.md#known-limits).
 | R-02 | ~~The dialect is not pinned — `requirements.txt` fetched shslisp from the **branch head**~~ **fixed**: pinned to `v0.3.3`; the README says one release tag | — | — | the pin is one line; bump it deliberately |
 | R-03 | The dialect differs from strict R7RS in a few documented places | M | M | tutorial ch. 25's quirks table + decisions 007/009; the game avoids the sharp edges |
 | R-04 | Lock-in to the four forms, the SRFIs and the Python host | L | M | the port exercise in ch. 25; the pure core is R7RS + SRFI 1 + two forms; the seam is a closed list |
-| R-05 | Macro creep — a second dialect growing on top of the first | M | M | `define/contract` is the only macro the game's libraries add; `CONTRIBUTING.md`'s feature checklist asks for a reason a function cannot serve |
+| R-05 | Macro creep — a second dialect growing on top of the first | M | M | `define/contract` is the only macro the game's libraries add; `CONTRIBUTING.md`'s rules write the macro test down (a reason a function cannot serve, a decision record, a ch-26-style explanation) |
 | R-06 | The "type system" is checks, not proofs — contracts are switchable, property tests are samples | M | M | contracts on nine boundary functions; `tests/scm/property-tests.scm` (13 properties, 25–100 runs, seeded, incl. the play fuzz); decision 010 says what it is not |
 | R-07 | `variant-match` `else` arms weaken the loud failure where a matcher is partial by intent; the `SHS_LINT` lint is heuristic | M | M | `SHS_LINT=strict` in the pytest bootstrap and both CI jobs — a partial match with no `else` is a red load (`test_partial_variant_match_raises_at_load`); the complete matchers carry no `else` |
 | R-08 | The fast path leaves the dialect — `host/ai_kernel.py` duplicates the Scheme planner | M | M | the parity sweep (cavity included) and the hold-probe parity; decision 003 |
@@ -129,10 +129,11 @@ top of the interpreter's four forms — the only one the game's libraries add
 `result-do` is used once in a test). A few more macros in `core/` and the
 "tiny dialect" becomes a second dialect — the curse by the back door.
 
-**What mitigates it.** The rule that a macro needs a reason a function cannot
-serve; `CONTRIBUTING.md`'s feature checklist; the docs describe the dialect as
-four forms and the SRFIs; the macros live in `core/`, not sprinkled through
-the domain.
+**What mitigates it.** The rule is written down in `CONTRIBUTING.md` ("Macros
+are the last resort"): a new `define-*` needs a reason a function cannot
+serve, a decision record, and a ch-26-style explanation of what it expands to;
+the docs describe the dialect as four forms and the SRFIs; the macros live in
+`core/`, not sprinkled through the domain.
 
 **Warning sign.** A new `define-*` macro in `core/` with no decision record;
 a teammate asking "what does this macro expand to?" and the answer not being
@@ -264,15 +265,13 @@ tutorial.
 
 ## What I would do first
 
-Ordered by cost-to-close against impact. None of these is large. (Two earlier
-entries are done: the pin — R-02 — and the export scan — R-11.)
+Ordered by cost-to-close against impact. None of these is large. (Three
+earlier entries are done: the pin — R-02 — the export scan — R-11 — and the
+macro rule, now in `CONTRIBUTING.md` — R-05.)
 
-1. **Write the macro rule down in `CONTRIBUTING.md`**: a new `define-*` needs a
-   reason a function cannot serve, a decision record, and a ch-26-style
-   explanation. *(R-05.)*
-2. **Keep ch. 25's quirks table current** — a new interpreter quirk gets a row
+1. **Keep ch. 25's quirks table current** — a new interpreter quirk gets a row
    and a decision record. *(R-03, R-10.)*
-3. **When a rename touches dialect-facing names, add them to the
+2. **When a rename touches dialect-facing names, add them to the
    retired-identifier list** in the snippet test. *(R-11.)*
 
 ## What is not a risk here

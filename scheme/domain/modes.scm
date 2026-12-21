@@ -151,6 +151,9 @@
 
     ;; One dispatch over the closed six: the mode's tag symbol. The label
     ;; and the name are its spellings, so the six cases live in one place.
+    ;; No `else`: the union is complete, so the exhaustiveness lint names a
+    ;; missing mode at load (`SHS_LINT=strict`) instead of a fallback hiding
+    ;; it — the one matcher in the game that is total by construction.
     (define (mode-tag-of m)
       (variant-match m
         ((marathon) 'marathon)
@@ -158,17 +161,16 @@
         ((ultra) 'ultra)
         ((cheese) 'cheese)
         ((survival) 'survival)
-        ((zen) 'zen)
-        (else #f)))
+        ((zen) 'zen)))
 
     ;; The label a menu shows.
     (define (mode-label c)
-      (let ((tag (mode-tag-of (config-mode c))))
-        (if tag (symbol->string tag) "unknown")))
+      (symbol->string (mode-tag-of (config-mode c))))
 
     ;; Whether a match is a cheese dig — the question new-game and the
     ;; restart ask about their own recipe. The mode is the closed variant
     ;; itself: callers dispatch with `variant-match`, never on a symbol.
+    ;; The `else` is partial by intent: a dig is one of six.
     (define (cheese-config? c)
       (variant-match (config-mode c)
         ((cheese) #t)
@@ -177,10 +179,7 @@
     ;; The config's mode as the name the menus spell — the round trip a
     ;; replay takes: config -> name -> options -> config.
     (define (config-mode->name c)
-      (let ((tag (mode-tag-of (config-mode c))))
-        (if tag
-            (symbol->string tag)
-            (raise (list "unknown mode" (config-mode c))))))
+      (symbol->string (mode-tag-of (config-mode c))))
 
     ;; The config's tunables as the options alist a fresh match takes —
     ;; everything a replay needs to be the same match again.

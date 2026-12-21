@@ -9,6 +9,11 @@ on:
     - cron: "17 5 * * 1"
   workflow_dispatch:
 
+env:
+  # The exhaustiveness lint at load time: a partial `variant-match` with no
+  # `else` raises (the pytest bootstrap sets the same default).
+  SHS_LINT: strict
+
 jobs:
   fast:
     name: fast (${{ matrix.os }})

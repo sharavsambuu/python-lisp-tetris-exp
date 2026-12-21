@@ -64,10 +64,10 @@ def test_property_checks():
     the landing probe agrees with the scan form, a command never mutates the
     value it was handed, the bag deals a permutation every seven draws, the
     pressure probe stays in its documented range — and the game value's
-    invariant (`game-invariant?`) holds after every step of a random command
-    run, with the laws the comments state (the bank conserves time, garbage
-    rides the world up, the duel's exchange lands the net on its loser, a
-    decided duel stays decided).
+    invariant (`game-invariant?`) holds after every step of a random run of
+    commands and clock steps, with the laws the comments state (the bank
+    conserves time, garbage rides the world up, the duel's exchange lands the
+    net on its loser, a decided duel stays decided).
     """
     _load("property-tests.scm", extra_paths=[TESTS])
 
@@ -153,6 +153,33 @@ def test_host_free_modules_name_no_host_primitive():
         if rel.parts[0] == "domain":
             assert "(tetris rules)" not in text, \
                 f"{rel} imports rules — domain sits below rules (versus/ is above)"
+
+
+def test_partial_variant_match_raises_at_load(monkeypatch):
+    """The exhaustiveness lint is on: a partial match with no `else` is a red load.
+
+    shslisp's lint runs at a form's first evaluation; ``tests/conftest.py``
+    sets ``SHS_LINT=strict`` (as the CI workflow does), so a ``variant-match``
+    over a declared union that omits a tag and has no ``else`` raises
+    ``LispSyntaxError`` naming the union and the missing tags. The probe
+    declares its own union so it cannot collide with the game's; the lint's
+    per-form cache is cleared first because it keys on the form's identity.
+    """
+    import shslisp.evaluator
+    from shslisp.errors import LispSyntaxError
+
+    monkeypatch.setenv("SHS_LINT", "strict")
+    shslisp.evaluator._MATCH_LINTED.clear()
+    env = make_env(search_paths=[SCHEME])
+    code = (
+        "(define-variant probe (alpha) (beta))\n"
+        "(define (probe-name p) (variant-match p ((alpha) 'alpha)))\n"
+        "(probe-name (alpha))"
+    )
+    with pytest.raises(LispSyntaxError) as excinfo:
+        run(code, env=env)
+    message = str(excinfo.value)
+    assert "probe" in message and "beta" in message
 
 
 @pytest.mark.slow

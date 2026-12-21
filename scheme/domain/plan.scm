@@ -31,7 +31,6 @@
           min-of
           roofline
           bumpiness
-          well-depth
           wells-sum
           raised-profile
           raised-heights

@@ -32,7 +32,6 @@
           duel-winner
           left-won
           right-won
-          undecided
           duel-over?
           duel-with-left
           duel-with-right

@@ -129,7 +129,7 @@ payload to a name you decline to use. Compare with `((dropped d) ...)` in the
 award table, where the distance *is* the data a rule needs. The match tells
 the reader which facts carry information this consumer cares about.
 
-## 2.3b A second vocabulary, same shape
+## 2.4 A second vocabulary, same shape
 
 The modes are a variant too (`scheme/domain/modes.scm`), and the record each
 case configures is a plain `define-record-type`:
@@ -154,7 +154,7 @@ alternative configures. A new mode means one new variant case, one constructor
 call, and one arm in `victory?` — the variant guarantees you find every
 dispatch that must learn about it.
 
-## 2.4 The vocabulary IS the design document
+## 2.5 The vocabulary IS the design document
 
 Read only the declarations and you know the whole game:
 
@@ -204,7 +204,7 @@ closedness does not always need machinery:
 predicate; a variant would be overkill for a set that is never dispatched on,
 only membership-tested.
 
-## 2.5 When *not* to use a variant
+## 2.6 When *not* to use a variant
 
 `score` is an integer. `level` is an integer. The bag is a pair. Not everything
 is a vocabulary — variants are for **closed sets of alternatives a program

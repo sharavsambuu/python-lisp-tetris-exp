@@ -171,11 +171,6 @@ player's config dir.
   the suite becomes the thing that corrupts the progress it is trying
   to protect.
 
-✓ **Checkpoint.** You can add a seam primitive without guilt (and
-know the broadcast it costs), put a versioned document at the edge
-with the meaning on the script side, name your save points as semantic
-moments, and make every failure a value the session runs on.
-
 ## Exercises
 
 0. ⟡ **Running project.** Give Breakout its scoreboard file: write at
@@ -195,3 +190,12 @@ moments, and make every failure a value the session runs on.
    understands, preserve the rest. Argue both sides in a comment —
    then decide which one you would defend to a player who lost
    progress, and why the answer differs for a save *editor*.
+
+---
+
+✓ **Checkpoint.** You can add a seam primitive without guilt (and
+know the broadcast it costs), put a versioned document at the edge
+with the meaning on the script side, name your save points as semantic
+moments, and make every failure a value the session runs on.
+
+*Next: [Versus](21-versus.md) — the duel on screen — the batch painter, the ladder, and a human in the circuit.*

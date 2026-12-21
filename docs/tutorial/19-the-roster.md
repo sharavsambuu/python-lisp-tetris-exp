@@ -154,11 +154,6 @@ way a change to scoring re-pins its numbers.
   mutable; ids are forever — the same discipline as the journal's
   closed event vocabulary (chapter 5).
 
-✓ **Checkpoint.** You can add an opponent as a data diff, price a new
-preference with one term that leaves every existing caller intact,
-bound an opponent's per-frame cost with a named knob, and prove a
-personality with a seeded sweep.
-
 ## Exercises
 
 0. ⟡ **Running project.** Give Breakout its three rival paddles: a wall
@@ -177,3 +172,12 @@ personality with a seeded sweep.
 3. Run the persona sweep at forty locks instead of twenty. Do the
    style gaps widen or close? What does that tell you about one-ply
    horizons — and about how long the sweep should run to be evidence?
+
+---
+
+✓ **Checkpoint.** You can add an opponent as a data diff, price a new
+preference with one term that leaves every existing caller intact,
+bound an opponent's per-frame cost with a named knob, and prove a
+personality with a seeded sweep.
+
+*Next: [The profile](20-the-profile.md) — a versioned save document at the edge, written atomically.*

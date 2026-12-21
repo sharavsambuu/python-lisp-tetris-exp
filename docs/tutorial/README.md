@@ -14,13 +14,14 @@ The chapters form one arc, in ten parts. Each chapter opens with
 after that, each stands alone as a reference.
 
 Alongside the reading you build a **running project**: a Breakout clone on the
-same DSL, one piece per chapter — a boot and a paddle in chapter 1, a frame
-loop in chapter 6, an AI in chapter 8, a purity fence in chapter 11, a
-benchmark guard in chapter 13 — and the feel of chapters 14–16: a
-multiball element, a brick-combo popup, and a pitch-graded shatter. The
-exercises marked ⟡ are its steps; by the end you will have written a second,
-smaller game in this style, and every technique will be something you have
-*campaign-levels-won*, not something you have *read*.
+same DSL, one piece per chapter through chapter 22 — a boot and a paddle in
+chapter 1, a frame loop in chapter 6, an AI in chapter 8, a purity fence in
+chapter 11, a benchmark guard in chapter 13 — and the feel of chapters 14–16:
+a multiball element, a brick-combo popup, and a pitch-graded shatter, with the
+director and its duel closing the project. The exercises marked ⟡ are its
+steps; by chapter 22 you will have written a second, smaller game in this
+style, and every technique will be something you have *campaign-levels-won*,
+not something you have *read*.
 
 ## Reading paths
 
@@ -114,13 +115,13 @@ code this repo uses instead of each one.
 | 25 | [The dialect: shslisp vs R7RS](25-the-dialect.md) | The three layers (R7RS / SRFIs / shslisp), the four extensions and their standard equivalents, the interpreter's quirks, and a porting exercise |
 | 26 | [How `define-variant` works](26-how-variants-work.md) | Forty lines of the interpreter: what a closed vocabulary really is, and the same macro in Racket |
 
-[**answers.md**](answers.md) — short answers and hints for every chapter's exercises.
-
 ### Part X — Guardrails (contracts)
 
 | # | Chapter | You learn |
 |---|---------|-----------|
 | 27 | [Contracts: the guardrail](27-contracts.md) | `requires` / `ensures` on a function, blame-carrying violations, the switch that turns checks off, the `variant-match` lint (on in the suites and CI), the property suite, and what a contract is not (a proof) |
+
+[**answers.md**](answers.md) — short answers and hints for every chapter's exercises.
 
 ## What the root README flexes → where the series teaches it
 

@@ -144,6 +144,32 @@ K_KEY = intern_keyword("key")
   (case type ((key-down) ...) ((key-repeat) ...)))
 ```
 
+Python interns the *same* keyword objects the Scheme side assqs on — the
+keyword is the contract between the two languages, checkable by `eq?`.
+
+**The piece palette lookup** — a symbol becomes a keyword without a `case`:
+
+```scheme
+(define (piece-color name)
+  (color (string->keyword (symbol->string name))))
+```
+
+**The shape table** (`geometry.scm`) — the same atoms make the spawn shapes
+read like a literal, and the lookup needs no quoting:
+
+```scheme
+;; Spawn shapes: name -> (keyword . cells), cells as (x . y) in the box.
+;; The keywords are SRFI 88 objects — self-evaluating, so the table reads
+;; like a literal and assq finds entries without quoting.
+(define spawn-shapes
+  (list (cons 'i: '((0 . 1) (1 . 1) (2 . 1) (3 . 1)))
+        (cons 'o: '((0 . 0) (1 . 0) (0 . 1) (1 . 1)))
+        (cons 't: '((1 . 0) (0 . 1) (1 . 1) (2 . 1)))
+        ...))
+```
+
+**When:** a small, fixed set of named options read by `assq`. **When not:**
+anything the player types — keywords are for the programmer's vocabulary.
 
 ## 12.4 SRFI 89 — `define*`: the difficulty surface as named parameters
 
@@ -279,7 +305,7 @@ properties over generated inputs), and the `variant-match` exhaustiveness lint
 | 197 | `chain` for one-shot left-to-right pipelines — never an inner loop |
 | 241 | `match` for tables read by constant patterns; remember `,_` |
 | 145 | `assume` for an invariant that must hold in debug and cost nothing in release |
-| 194 + 252 | `test-property` over generated inputs — a rule on a hundred cases, in `property-tests.scm` |
+| 194 + 252 | `test-property` over generated inputs — a rule on 25–100 generated cases, in `property-tests.scm` |
 
 The meta-lesson: **each SRFI is used where it is the shortest honest
 spelling, and nowhere else.** A utility imported but unused is a dependency
@@ -300,38 +326,11 @@ you explain forever; every SRFI here has call sites you can visit in a minute.
 3. Rewrite `line-points` as an alist lookup. Which version would you rather
    meet in a review, and what does that say about when `match` is a table?
 
-✓ **Checkpoint.** You know where each SRFI earns its keep — and
-  you have finished the running project: a second game, written in the same
-  style, by your own hand.
+✓ **Checkpoint.** You know where each SRFI earns its keep — and your Breakout
+  reads shorter for it: a fold, a `match`, a `chain` where the hand-rolled
+  loop used to be.
 
 ---
 
-*The series ends here. The map is in [the index](README.md); the next
-tutorial worth writing is the one about the feature you build next.*
-
-Python interns the *same* keyword objects the Scheme side assqs on — the
-keyword is the contract between the two languages, checkable by `eq?`.
-
-**The piece palette lookup** — a symbol becomes a keyword without a `case`:
-
-```scheme
-(define (piece-color name)
-  (color (string->keyword (symbol->string name))))
-```
-
-**The shape table** (`geometry.scm`) — the same atoms make the spawn shapes
-read like a literal, and the lookup needs no quoting:
-
-```scheme
-;; Spawn shapes: name -> (keyword . cells), cells as (x . y) in the box.
-;; The keywords are SRFI 88 objects — self-evaluating, so the table reads
-;; like a literal and assq finds entries without quoting.
-(define spawn-shapes
-  (list (cons 'i: '((0 . 1) (1 . 1) (2 . 1) (3 . 1)))
-        (cons 'o: '((0 . 0) (1 . 0) (0 . 1) (1 . 1)))
-        (cons 't: '((1 . 0) (0 . 1) (1 . 1) (2 . 1)))
-        ...))
-```
-
-**When:** a small, fixed set of named options read by `assq`. **When not:**
-anything the player types — keywords are for the programmer's vocabulary.
+*Next: [Hot paths](13-hot-paths.md) — the three slowdown traps of a
+tree-walking interpreter, and the harness that catches them.*

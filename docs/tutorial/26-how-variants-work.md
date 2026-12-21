@@ -122,7 +122,9 @@ pattern names that tag, binds the fields positionally, and runs the body:
 A pattern is `(tag field ...)`; `_` is a wildcard; `else` is the escape
 hatch — and a dispatch with no `else` is a claim that the set is complete.
 The interpreter checks the claim at run time: no matching clause, no `else`
-→ raise, with the declared cases in the message.
+→ raise, with the declared cases in the message. The suites also run the
+load-time lint (`SHS_LINT=strict`, chapter 27), so a partial match with no
+`else` is a red load before any call happens.
 
 ## 26.4 Exercise: the same macro in Racket
 
@@ -146,3 +148,8 @@ game's whole vocabulary discipline — every dispatch exhaustive, every
 missing case a named error — rests on forty lines of `evaluator.py` and on
 `match` refusing to guess. When you port the style to another Scheme, you
 are porting *this*, not the syntax.
+
+---
+
+*Next: [Contracts: the guardrail](27-contracts.md) — the dynamic half of the
+type system, and what a contract is not.*

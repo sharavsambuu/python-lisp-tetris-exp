@@ -363,6 +363,36 @@ exercise is usually that the code already has the answer.
    full-board repaint the top of the list is `px`/`py` and the cell loops —
    which is exactly the hot path chapter 13 is about.
 
+## 25 — The dialect
+
+1. The shim in §25.3 is the whole change for `phase`, `event` and `mode` —
+   one `struct` per case plus a union predicate, and Racket's `match` raises
+   on a missing clause for free. `tag-of` is one line over the shim
+   (`(vector-ref (struct->vector v) 0)`); `(equal? (title) (title))` is `#t`
+   for structs, so the comparisons behave.
+2. Racket: `racket/list` has `foldl`, `filter`, `iota`, `index-of` (note the
+   argument order of `foldl` — the list comes last); Guile keeps `(srfi 1)`
+   unchanged. `full-rows`'s `fold` is the one to eyeball.
+3. Racket: `(define (new-game #:seed [seed 20261101] #:level [level #f] …) …)`;
+   Guile keeps `(srfi 89)`. The keyword names are the contract — keep them.
+4. One `(require "domain/…")` per file replaces the `(tetris …)` imports; the
+   kit's `check`/`assert` are `syntax-rules`, so they port unchanged. The
+   §25.4 quirk table is the checklist: `quotient`/`modulo` on inexact numbers
+   is the one place the port gets *stricter*, and the code already calls
+   `exact` first.
+
+## 26 — How `define-variant` works
+
+1. A `syntax-rules` that collects the case names at expansion time and hands
+   them to a `match` wrapper (or Racket's `define-match-expander`) is the tag
+   table: shslisp builds the same table at run time in `_eval_define_variant`,
+   Racket can build it at compile time because the macro sees the declaration.
+2. The tags are known at declaration time and the clause list at the match,
+   so the check needs the union's tag list at the match site — which is what
+   shslisp's lint does (`SHS_LINT=strict`, chapter 27): at a form's first
+   evaluation it raises for a partial match with no `else`, naming the missing
+   tags. Racket gets the same guarantee from the compiler.
+
 ## 27 — Contracts
 
 1. `bag-peek` (`domain/bag.scm`) carries exactly this contract now — `(define/contract (bag-peek bag n) (requires (and (exact-integer? n) (>= n 0))) (ensures r (<= (length r) n)) (take (car bag) n))` — with `(include "../core/contract/macro.scm")` and `(tetris contract)` in the library's imports. The `ensures` costs one `length` of a list that is at most 7 long: nothing next to the `take` it wraps, and it now *says* what the type cannot.

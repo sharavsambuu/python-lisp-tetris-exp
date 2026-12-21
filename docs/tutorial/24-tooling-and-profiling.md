@@ -83,12 +83,16 @@ SRFI-64 runner.
 
 ---
 
-✓ **Checkpoint.** You can open a headless Tetris REPL with `--plugin`, read a
-Scheme traceback on error, and profile any hot path with `profile_scheme`.
-
 ## Exercises
 
 1. Run `python -m shslisp --plugin host.pygame_host:install -e "(boot-config)"`
    with dummy SDL drivers and inspect the alist returned by the host.
 2. Call `ph.profile_scheme` on a board-placement or `draw-board!` snippet and
    identify the top 5 most-called Scheme procedures.
+
+---
+
+✓ **Checkpoint.** You can open a headless Tetris REPL with `--plugin`, read a
+Scheme traceback on error, and profile any hot path with `profile_scheme`.
+
+*Next: [The dialect: shslisp vs R7RS](25-the-dialect.md) — what travels, what does not, and a porting exercise.*

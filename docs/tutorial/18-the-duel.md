@@ -197,11 +197,6 @@ a contract.
   the mode's condition after a lock — one reader, one truth, and a duel
   that ends only when the match itself says so.
 
-✓ **Checkpoint.** You can read a journal as an attack, cancel two
-attacks in flight with one subtraction, hold a whole fight as a pure
-value, and prove the fight deterministic under a seed — no mocks, no
-pixels, one measured ceiling.
-
 ## Exercises
 
 0. ⟡ **Running project.** Give Breakout a rival paddle: two brick walls,
@@ -220,3 +215,12 @@ pixels, one measured ceiling.
    the two series. Where does the fight turn, and was it the garbage or
    the bag that turned it? (Chapter 17's probes work on either side
    unchanged — that is the point of them.)
+
+---
+
+✓ **Checkpoint.** You can read a journal as an attack, cancel two
+attacks in flight with one subtraction, hold a whole fight as a pure
+value, and prove the fight deterministic under a seed — no mocks, no
+pixels, one measured ceiling.
+
+*Next: [The roster](19-the-roster.md) — opponents as content, and style pinned by a seeded sweep.*

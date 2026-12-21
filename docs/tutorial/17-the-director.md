@@ -156,10 +156,6 @@ vibe.
   different cooldown, a different setpoint per mode, or a director that
   only runs in campaign, you move edge code — the arithmetic never moves.
 
-✓ **Checkpoint.** You can read a match as one number, hold that number in
-a band with a dead band and hard clamps, carry the decision on the match
-record, and measure the difference under a seed.
-
 ## Exercises
 
 0. ⟡ **Running project.** Give Breakout a director: a probe (average rally
@@ -174,3 +170,11 @@ record, and measure the difference under a seed.
 3. Log the pressure *with* each `(paced m)` fact, then plot both series
    from a seeded run. Where does the director overshoot, and which knob
    would calm it?
+
+---
+
+✓ **Checkpoint.** You can read a match as one number, hold that number in
+a band with a dead band and hard clamps, carry the decision on the match
+record, and measure the difference under a seed.
+
+*Next: [The duel](18-the-duel.md) — two matches, one fight — garbage from the match's own stream, the offset rule, and a pure duel value.*

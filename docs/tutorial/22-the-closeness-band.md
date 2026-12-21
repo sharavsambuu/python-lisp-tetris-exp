@@ -132,12 +132,6 @@ feeling. The record is the feeling.
   commit, because a sketch that outlives its guessing becomes a lie
   with a version number.
 
-✓ **Checkpoint.** You can regulate a relationship, hold an ethical
-wall between the game and the player, prove a difficulty claim with a
-seeded A/B, and let a document you already had carry a loop you added
-today. Part VII is closed: two loops, one fight, and the fight keeps
-itself interesting.
-
 ## Exercises
 
 0. ⟡ **Running project.** Breakout's director holds the rally gap:
@@ -154,3 +148,13 @@ itself interesting.
    a *persistent* losing streak does to the Scholar's rung over ten
    re-fights — and argue whether the floor should be the persona's
    band or the clamp's.
+
+---
+
+✓ **Checkpoint.** You can regulate a relationship, hold an ethical
+wall between the game and the player, prove a difficulty claim with a
+seeded A/B, and let a document you already had carry a loop you added
+today. Part VII is closed: two loops, one fight, and the fight keeps
+itself interesting.
+
+*Next: [Content as data: campaigns and localization](23-localization.md) — ladders and translations as data.*

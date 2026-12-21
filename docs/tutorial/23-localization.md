@@ -104,9 +104,6 @@ table lookup.
 
 ---
 
-✓ **Checkpoint.** You can add a new campaign rung or a new locale column in
-`scheme/content/` without editing a single line of `view.scm` or `screens.scm`.
-
 ## Exercises
 
 1. Add a third column `(ja "日本語")` to `locale-specs` and translate three
@@ -114,3 +111,10 @@ table lookup.
    the untranslated keys.
 2. Add a new challenge to `scheme/content/campaign.scm` and confirm that
    `challenge-by-id` lists it automatically in its error message on a typo.
+
+---
+
+✓ **Checkpoint.** You can add a new campaign rung or a new locale column in
+`scheme/content/` without editing a single line of `view.scm` or `screens.scm`.
+
+*Next: [Debugging, profiling, and the plugin seam](24-tooling-and-profiling.md) — the tools that keep the loop honest.*

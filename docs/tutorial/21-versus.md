@@ -143,11 +143,6 @@ with its own decision points (pause, forfeit, the result).
   award, exchange); a composed convenience function is not the same as
   an observable one.
 
-✓ **Checkpoint.** You can measure a painter and let the number pick
-the layout, batch a hot path across a closed seam, drive two matches
-from one search, and wire a human into a fight that was, until now,
-AI-vs-AI.
-
 ## Exercises
 
 0. ⟡ **Running project.** Breakout versus: one window, two paddles,
@@ -164,3 +159,12 @@ AI-vs-AI.
 3. The batch painter crosses once per board. Sketch the next
    measurement — what would `draw-text!` batching buy, and at what
    cost to the width-budget fitting? When is the answer "never"?
+
+---
+
+✓ **Checkpoint.** You can measure a painter and let the number pick
+the layout, batch a hot path across a closed seam, drive two matches
+from one search, and wire a human into a fight that was, until now,
+AI-vs-AI.
+
+*Next: [The closeness band](22-the-closeness-band.md) — the duel director, its ethical wall, and the seeded A/B that proves it.*

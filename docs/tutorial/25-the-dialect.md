@@ -138,3 +138,8 @@ different language.
   data as functions); this repo is the *next* book, not the first.
 - **Chapter 26** — how `define-variant` is actually implemented, in about
   forty lines of the interpreter.
+
+---
+
+*Next: [How `define-variant` works](26-how-variants-work.md) — the macro in
+forty lines of the interpreter, and the same macro in Racket.*

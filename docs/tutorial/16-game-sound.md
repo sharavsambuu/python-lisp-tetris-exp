@@ -272,6 +272,5 @@ the same host-as-data trick that pins the drawing (chapter 9).
   ranking table plus one narrow overlay, escalate with a cap, audit a
   table for orphans, and defend every silence as a decision.
 
-*Next: the series is complete — [the root README](../../README.md) flexes
-what these chapters built, and [tests/README.md](../../tests/README.md)
-explains the test architecture this chapter's assertions live in.*
+*Next: [The director](17-the-director.md) — the loop that watches the match,
+and the pace it bends.*

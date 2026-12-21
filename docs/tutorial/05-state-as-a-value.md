@@ -81,6 +81,47 @@ One boundary rule worth reading twice — the ceiling does not exist:
         (else (not (board-ref b x y)))))
 ```
 
+That single `(< y 0) #t` is what lets a piece spawn partly above the matrix —
+a domain rule expressed as four lines of collision, not as a special case
+smeared across the spawn code.
+
+### The immutability, proved
+
+The value semantics are not a promise; the domain tests pin them
+(`tests/scm/domain-tests.scm`):
+
+```scheme
+;; Fill the bottom row across all ten columns: full, then clear.
+(define b1
+  (board-place b0 'i (map (lambda (x) (cons x 19)) (iota matrix-width))))
+(assert "the row is full now" (equal? (full-rows b1) '(19)))
+(assert "the original board is untouched" (board-empty? b0))
+```
+
+The second assertion is the whole chapter in one line: after placing a piece,
+`b0` — the *input* — is still empty. The same test file checks the boundary
+rule from both sides:
+
+```scheme
+;; Collision: walls refuse, the ceiling does not.
+(assert "left wall is solid"
+        (not (cells-fit? b0 '((0 . 0) (-1 . 0)))))
+(assert "the floor is solid"
+        (not (cells-fit? b0 '((0 . 20)))))
+(assert "above the ceiling is free"
+        (cells-fit? b0 '((0 . -1) (1 . -1))))
+```
+
+And `column-heights` — the read the AI's whole scoring stands on — is
+asserted against a literal vector, so the reader can see the shape:
+
+```scheme
+(check (column-heights (board-place b0 'o (cells-at 'o 0 4 18)))
+       '#(0 0 0 0 2 2 0 0 0 0))
+```
+
+An O dropped at column 4 shows up as two columns of height 2. When you debug
+the planner in chapter 8, this is the number it thinks with.
 
 ## 5.2 The randomizer as a value
 
@@ -277,45 +318,3 @@ cheap, you ship more of it.
 
 *Next: [Frames and time](06-frames-and-time.md) — the loop, gravity banking,
 and why the input pump lives in the host.*
-
-That single `(< y 0) #t` is what lets a piece spawn partly above the matrix —
-a domain rule expressed as four lines of collision, not as a special case
-smeared across the spawn code.
-
-### The immutability, proved
-
-The value semantics are not a promise; the domain tests pin them
-(`tests/scm/domain-tests.scm`):
-
-```scheme
-;; Fill the bottom row across all ten columns: full, then clear.
-(define b1
-  (board-place b0 'i (map (lambda (x) (cons x 19)) (iota matrix-width))))
-(assert "the row is full now" (equal? (full-rows b1) '(19)))
-(assert "the original board is untouched" (board-empty? b0))
-```
-
-The second assertion is the whole chapter in one line: after placing a piece,
-`b0` — the *input* — is still empty. The same test file checks the boundary
-rule from both sides:
-
-```scheme
-;; Collision: walls refuse, the ceiling does not.
-(assert "left wall is solid"
-        (not (cells-fit? b0 '((0 . 0) (-1 . 0)))))
-(assert "the floor is solid"
-        (not (cells-fit? b0 '((0 . 20)))))
-(assert "above the ceiling is free"
-        (cells-fit? b0 '((0 . -1) (1 . -1))))
-```
-
-And `column-heights` — the read the AI's whole scoring stands on — is
-asserted against a literal vector, so the reader can see the shape:
-
-```scheme
-(check (column-heights (board-place b0 'o (cells-at 'o 0 4 18)))
-       '#(0 0 0 0 2 2 0 0 0 0))
-```
-
-An O dropped at column 4 shows up as two columns of height 2. When you debug
-the planner in chapter 8, this is the number it thinks with.

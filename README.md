@@ -203,21 +203,21 @@ well) and the canonical words for values (`row`, `piece`, `landing-row`,
   headless runs pace it against the same disturbances with and without it.
 - **Contracts (the guardrail).** `(tetris contract)` is a `requires` /
   `ensures` macro for the pure core — `define/contract` on the boundary
-  functions (`board-place`, `pressure`, `placement-score`, the landing probe,
+  functions (`board-place`, `pressure`, `placement-score`, the landing probes,
   `bag-peek`, `receive-garbage`, `director-pace`, `leash-throttle`) — with a
   `contracts-enabled?` switch the suites keep on and a measured run can turn
   off. A violation raises a named condition carrying the function, the
   clause, the expression and the values (the Rattle idea's dynamic half;
   [`docs/decisions/010-contracts.md`](docs/decisions/010-contracts.md),
   [`docs/tutorial/27-contracts.md`](docs/tutorial/27-contracts.md)).
-- **The other two rungs (`shslisp 0.3.3`).** The opt-in `variant-match`
-  exhaustiveness lint (`SHS_LINT=1` warns, `SHS_LINT=strict` raises for a
-  partial match with no `else`), and the property suite
+- **The other two rungs (`shslisp 0.3.3`).** The `variant-match`
+  exhaustiveness lint — on in the suites and both CI jobs (`SHS_LINT=strict`
+  raises for a partial match with no `else`), and the property suite
   (`tests/scm/property-tests.scm`) — thirteen properties with SRFI 194 + 252
   on a seeded source: the four boundary laws, the game value's invariant
-  (`game-invariant?`, checked after every step of a random command run) and
-  the laws the comments state. SRFI 145 `assume` is preloaded by the DSL
-  profile for the invariants a contract is too heavy for.
+  (`game-invariant?`, checked after every step of a random run of commands and
+  clock steps) and the laws the comments state. SRFI 145 `assume` is preloaded
+  by the DSL profile for the invariants a contract is too heavy for.
 
 # Tests
 
@@ -268,8 +268,8 @@ Said plainly, because a demo that hides its ceiling is a sales pitch:
   door is the public Scheme one, so nothing reaches into the interpreter's
   internals.
 - **One runtime, pinned.** The game runs on one interpreter, pinned to
-  one commit of one repository. That is deliberate — the DSL is the
-  whole runtime, and a HEAD change can break it — but it does mean the
+  one release tag (`v0.3.3`) of one repository. That is deliberate — the DSL
+  is the whole runtime, and a HEAD change can break it — but it does mean the
   project's life is tied to that repo.
 - **Scheme literacy.** The entire game is R7RS libraries, SRFIs, and
   hygienic macros. The [`docs/tutorial/`](docs/tutorial/README.md)

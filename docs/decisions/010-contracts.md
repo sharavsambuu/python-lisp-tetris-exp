@@ -43,7 +43,7 @@ form include the snippet **in their own scope** — `(include
 loads it with `(load "core/contract/macro")`. The library keeps the runtime
 (the switch and the violation), which imports cleanly everywhere.
 
-**Where the contracts are attached.** Eight boundary functions of the pure
+**Where the contracts are attached.** Nine boundary functions of the pure
 core, chosen for documented pre/postconditions and for being off the per-cell
 hot paths:
 
@@ -53,6 +53,7 @@ hot paths:
 | `pressure` (`domain/telemetry.scm`) | — | the documented range, 0 .. 1 |
 | `placement-score` (`domain/plan.scm`) | `x` a column of the profile, cells on the profile, `ly` an integer row below the floor (above the ceiling is legal — garbage lifts a piece there), `rows` positive | the answer is a number |
 | `landing-row/from-heights*` (`rules/pipeline/gravity.scm`) | every cell's column is inside the profile, `rows` positive | a row at or below `y` and below `rows`, or `#f` |
+| `landing-row-at` (`rules/pipeline/gravity.scm`) | — | a row at or below the piece's current row and below `matrix-height`, or `#f` |
 | `bag-peek` (`domain/bag.scm`) | `n` an exact non-negative integer | a list no longer than `n` |
 | `receive-garbage` (`rules/pipeline/garbage.scm`) | `rows` a non-negative exact integer | the answer is `ok` — garbage never refuses |
 | `director-pace` (`domain/director.scm`) | — | 1 (in the band) or inside `[low-pace, high-pace]` |
@@ -64,16 +65,16 @@ is the plain function behind it (`landing-row/from-heights*`), because
 
 **What it is not.** A proof. A contract violation is a *bug report* — the
 clause is checked, not guaranteed. The other rungs landed in `shslisp 0.3.3`:
-the `variant-match` exhaustiveness lint is opt-in (`SHS_LINT=1` warns,
-`SHS_LINT=strict` raises for a partial match with no `else` — it cannot be the
-default, because a plain list shaped like a tagged value is indistinguishable
-from one), SRFI 194 + 252 power `tests/scm/property-tests.scm` (thirteen
-properties over generated inputs — the four boundary laws, probe parity,
-command purity, the bag's permutation, the pressure range, plus the invariant
-of the game value and the laws the comments state: the bank conserves time,
-garbage rides the world up, the duel's exchange lands the net, a decided duel
-stays decided), and SRFI 145 `assume` is preloaded by the DSL profile for
-the invariants a contract is too heavy for.
+the `variant-match` exhaustiveness lint runs in the suites and both CI jobs
+(`SHS_LINT=strict` raises for a partial match with no `else` — it cannot be
+shslisp's default, because a plain list shaped like a tagged value is
+indistinguishable from one), SRFI 194 + 252 power `tests/scm/property-tests.scm`
+(thirteen properties over generated inputs — the four boundary laws, probe
+parity, command purity, the bag's permutation, the pressure range, plus the
+invariant of the game value and the laws the comments state: the bank
+conserves time, garbage rides the world up, the duel's exchange lands the net,
+a decided duel stays decided), and SRFI 145 `assume` is preloaded by the DSL
+profile for the invariants a contract is too heavy for.
 
 **Limits of the form** (tutorial chapter 27 §27.8): `define/contract` binds one
 value, so the multi-value functions (`board-clear`, `bag-next`, `advance-bank`)

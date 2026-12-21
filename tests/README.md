@@ -18,10 +18,12 @@ tests/
 │   ├── ui-tests.scm            screens asserted against the draw-call log
 │   ├── shell-tests.scm         every screen transition, keys through the queue
 │   └── run-all.scm             the Scheme-side runner: one interpreter, all suites
+├── conftest.py                 the bootstrap's knob: SHS_LINT=strict for every load
 ├── test_scheme.py              pytest as bootstrap: fresh env + step budget per suite
 ├── test_shell_traversal.py     the shell walked through scripted keyword events
 ├── test_menu_transitions.py    the same transition map through the REAL pygame pump
 ├── test_kernel_and_fences.py   kernel↔planner parity + seam fences (fast)
+├── test_export_scan.py         every library's export list is used somewhere (fast)
 ├── test_host_smoke.py          the real SDL edge: subprocess runs, a pixel test
 └── test_*_tdd.py               feature suites grown with their features (plugin,
                                 profiler, SRFIs, gravity/lock-delay, AI hold,
@@ -59,7 +61,7 @@ nothing releases it — a physical keyboard sends KEYUP. The flood of stale
 | suite | runs against | asserts on | failure style |
 |---|---|---|---|
 | `domain-tests.scm` | nothing — pure calls | values and invariants | raises on first failure |
-| `property-tests.scm` | a seeded random source — SRFI 194 generators | thirteen properties (25–100 runs each; SRFI 252 / 64), incl. the game-invariant fuzz | runner fail count raises |
+| `property-tests.scm` | a seeded random source — SRFI 194 generators | thirteen properties (25–100 runs each; SRFI 252 / 64), incl. the play fuzz (commands + clock steps) | runner fail count raises |
 | `self-play-tests.scm` | nothing — the planner drives both sides | duel outcomes, style totals | raises on first failure |
 | `gameplay-tests.scm` | the real conductor loop + fake host | match state, phases, sfx log | kit: collected, reported |
 | `ui-tests.scm` | screens + fake host | which texts painted where, fit in the window | kit: collected, reported |

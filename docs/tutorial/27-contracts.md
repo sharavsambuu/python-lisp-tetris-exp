@@ -104,6 +104,7 @@ for the test's own contract and for a library's.
 | `pressure` (`domain/telemetry.scm`) | — | the documented range, 0 … 1 |
 | `placement-score` (`domain/plan.scm`) | `x` a column of the profile, the cells on the profile, `ly` an integer row below the floor (above the ceiling is legal — garbage lifts a piece there), `rows` positive | the answer is a number |
 | `landing-row/from-heights*` (`rules/pipeline/gravity.scm`) | every cell's column is inside the profile, `rows` positive | a row at or below `y` and below `rows`, or `#f` |
+| `landing-row-at` (`rules/pipeline/gravity.scm`) | — | a row at or below the piece's current row and below `matrix-height`, or `#f` |
 | `bag-peek` (`domain/bag.scm`) | `n` an exact non-negative integer | a list no longer than `n` |
 | `receive-garbage` (`rules/pipeline/garbage.scm`) | `rows` a non-negative exact integer | the answer is `ok` — garbage never refuses |
 | `director-pace` (`domain/director.scm`) | — | 1 (in the band) or inside `[low-pace, high-pace]` |
@@ -118,9 +119,9 @@ wraps a `define`, not a `define*`.
 - **Not a proof.** A contract violation is a bug report; the clause is checked,
   not guaranteed. Rattle would prove it for every input.
 - **Not static.** `variant-match` exhaustiveness is still checked at run time;
-  the load-time lint is opt-in in `shslisp 0.3.3` (`SHS_LINT`, §27.7) — a plain
-  list shaped like a tagged value is indistinguishable from one, so the union
-  is not always knowable.
+  the load-time lint runs in the suites and in CI (`SHS_LINT=strict`, §27.7) —
+  a plain list shaped like a tagged value is indistinguishable from one, so
+  the union is not always knowable.
 - **Not free.** Every call pays the parameter read and the clause checks — which
   is why the contracts sit on boundary functions, not on the per-cell hot paths.
 
@@ -131,7 +132,13 @@ interpreter and in the test suite:
 
 - **The lint.** `SHS_LINT=1` makes the evaluator warn when a `variant-match`
   over a declared union omits a tag; `SHS_LINT=strict` raises for a partial
-  match with no `else`. It is opt-in, and the run-time refusal stays the
+  match with no `else`. The game runs with it on: `tests/conftest.py` sets it
+  for the suites, both CI jobs set it, and
+  `tests/test_scheme.py::test_partial_variant_match_raises_at_load` pins that a
+  partial match with no `else` is a red load. A matcher that is partial by
+  intent keeps its `else` (a predicate over one tag, a documented fallback);
+  the complete ones — `mode-tag-of` among them — carry none, so a missing mode
+  is a load error, not a silent fallthrough. The run-time refusal stays the
   guarantee.
 - **The property suite.** `tests/scm/property-tests.scm` runs thirteen
   properties with SRFI 252 (`test-property`) over SRFI 194's generators — the
@@ -140,12 +147,16 @@ interpreter and in the test suite:
   deals a permutation every seven draws, `pressure` stays in 0 … 1); the rest
   are the invariant of the game value itself (`game-invariant?` — a live
   piece fits on free cells, the level is a function of the lines, the board is
-  the well's shape, the journal is a paper trail) checked after every step of
-  a random command run, and the laws the comments state: the bank conserves
-  time, garbage rides the world up without refusing, the duel's exchange
-  lands the net on its loser, a decided duel stays decided. On a seeded
-  random source, so a red run replays. It is wired as
-  `test_scheme.py::test_property_checks`.
+  the well's shape, the journal is a paper trail, a spent hold still holds a
+  piece, the lock delay and its reset budget stay inside their rules, the
+  clock, the bank and the chain counters are counted things) checked after
+  every step of a random run of commands *and* clock steps
+  (`play-preserves-the-invariant` — `step-time` with a random `dt`, so
+  gravity, lock delay, lock/spawn, survival garbage and victory are
+  exercised), and the laws the comments state: the bank conserves time,
+  garbage rides the world up without refusing, the duel's exchange lands the
+  net on its loser, a decided duel stays decided. On a seeded random source,
+  so a red run replays. It is wired as `test_scheme.py::test_property_checks`.
 - **`assume` (SRFI 145).** `shslisp 0.3.3` preloads it: the assertion that
   compiles out unless `SHS_DEBUG` is set. The game's contracts cover the
   boundaries, so `assume` has no call site here yet — it is the tool for an

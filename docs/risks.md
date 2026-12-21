@@ -40,16 +40,16 @@ literacy" wall) are in the README's [Known limits](../README.md#known-limits).
 | ID | Risk | L | I | First mitigation |
 |---|---|---|---|---|
 | R-01 | The interpreter is a single-maintainer project — bus factor of one | M | H | shslisp has its own 1,330-test suite, a complete R7RS manifest, a changelog and a `v0.3.3` tag; the pure core ports to Racket/Guile (tutorial ch. 25) |
-| R-02 | The dialect is not pinned — `requirements.txt` fetches shslisp from the **branch head**, while the README says "pinned to one commit" | H | M | a tag exists (`v0.3.3`); the game's fences and parity tests catch most breakage; fix is one line |
+| R-02 | ~~The dialect is not pinned — `requirements.txt` fetched shslisp from the **branch head**~~ **fixed**: pinned to `v0.3.3`; the README says one release tag | — | — | the pin is one line; bump it deliberately |
 | R-03 | The dialect differs from strict R7RS in a few documented places | M | M | tutorial ch. 25's quirks table + decisions 007/009; the game avoids the sharp edges |
 | R-04 | Lock-in to the four forms, the SRFIs and the Python host | L | M | the port exercise in ch. 25; the pure core is R7RS + SRFI 1 + two forms; the seam is a closed list |
 | R-05 | Macro creep — a second dialect growing on top of the first | M | M | `define/contract` is the only macro the game's libraries add; `CONTRIBUTING.md`'s feature checklist asks for a reason a function cannot serve |
-| R-06 | The "type system" is checks, not proofs — contracts are switchable, property tests are samples | M | M | contracts on four boundary functions; `tests/scm/property-tests.scm` (4 × 100 runs, seeded); decision 010 says what it is not |
-| R-07 | `variant-match` `else` arms weaken the loud failure (42 of 52 matchers carry one); the `SHS_LINT` lint is opt-in | M | M | `SHS_LINT=1` warns, `SHS_LINT=strict` raises; the closed vocabularies are small |
+| R-06 | The "type system" is checks, not proofs — contracts are switchable, property tests are samples | M | M | contracts on nine boundary functions; `tests/scm/property-tests.scm` (13 properties, 25–100 runs, seeded, incl. the play fuzz); decision 010 says what it is not |
+| R-07 | `variant-match` `else` arms weaken the loud failure where a matcher is partial by intent; the `SHS_LINT` lint is heuristic | M | M | `SHS_LINT=strict` in the pytest bootstrap and both CI jobs — a partial match with no `else` is a red load (`test_partial_variant_match_raises_at_load`); the complete matchers carry no `else` |
 | R-08 | The fast path leaves the dialect — `host/ai_kernel.py` duplicates the Scheme planner | M | M | the parity sweep (cavity included) and the hold-probe parity; decision 003 |
 | R-09 | The interpreter is also the test runner — a shslisp bug can mask or break tests | L | H | shslisp's own 1,330 tests; the parity sweep compares two implementations |
 | R-10 | Dialect docs drift — 27 chapters + 10 decisions + glossary; only the Scheme snippets are fenced | M | L | `tests/test_tutorial_snippets.py` parses every Scheme block and checks retired names; `docs/design-patterns.md` is fenced the same way |
-| R-11 | Fences are partial — the retired-name list is manual, the export scan was ad-hoc, the purity fence is a text scan | M | L | the snippet parser and the fence tests; the export scan is quick to re-run |
+| R-11 | Fences are partial — the retired-name list is manual, the purity fence is a text scan (the export scan is a test now) | M | L | the snippet parser, the fence tests, `tests/test_export_scan.py` (every library's export list is used somewhere) |
 | R-12 | The dialect is a wall for a newcomer | M | M | ch. 25/26, the reading paths, the glossary, `docs/design-patterns.md`, `answers.md` |
 
 ## A. The dialect itself
@@ -69,13 +69,12 @@ SRFI 1 + two forms and ports to Racket or Guile in a weekend (tutorial ch. 25).
 **Warning sign.** A shslisp release that needs a game change; a game bug that
 needs an interpreter change to fix.
 
-### R-02 — The dialect is not actually pinned
+### R-02 — The dialect was not actually pinned — **fixed**
 
-**What could go wrong.** `requirements.txt` says
+**What could go wrong.** `requirements.txt` said
 `git+https://github.com/sharavsambuu/shs-python-scheme-dsl.git` — the **branch
 head**, not a tag. A fresh install or a CI run picks up whatever was pushed
-last. The README's Known limits still say "pinned to one commit of one
-repository", which is no longer true.
+last, and the README's "pinned" claim was untrue.
 
 **What mitigates it.** The tag `v0.3.3` exists; shslisp's own suite is green
 at every release; the game's parity and fence tests catch most breakage; the
@@ -84,8 +83,9 @@ game's `env` can be rebuilt from the tag at any time.
 **Warning sign.** CI red after a push that touched only shslisp; a local run
 behaving differently from a CI run.
 
-**Fix.** Pin `@v0.3.3` (or a commit hash) in `requirements.txt` and bump it
-deliberately — a one-line change that also makes the README true again.
+**Fixed.** `requirements.txt` now pins `@v0.3.3` (the installed version is
+0.3.3), and the README says "pinned to one release tag (`v0.3.3`)". Bump the
+pin deliberately when a new shslisp release is wanted.
 
 ### R-03 — The dialect differs from strict R7RS
 
@@ -160,19 +160,26 @@ says plainly what a contract is not.
 **Warning sign.** A new boundary function added with no contract; a property
 that has never failed on any seed; a contract added inside a per-cell loop.
 
-### R-07 — `else` arms and the opt-in lint
+### R-07 — `else` arms and the exhaustiveness lint
 
-**What could go wrong.** 42 of the 52 `variant-match` forms carry an `else`
-arm (for compatibility), so a missing case silently falls through instead of
-raising. The `SHS_LINT` load-time lint that names missing cases is opt-in
-(`SHS_LINT=1` warns, `SHS_LINT=strict` raises) and heuristic — a plain list
-can look like a tagged value.
+**What could go wrong.** Most `variant-match` forms carry an `else` arm —
+deliberately, where the matcher is partial by intent (a predicate over one
+tag, a documented fallback, the `unknown-command` refusal). The danger is a
+matcher that *means* to be complete but quietly leans on its `else`: a missing
+case falls through instead of raising. The `SHS_LINT` load-time lint that names
+missing cases is heuristic — a plain list can look like a tagged value.
 
 **What mitigates it.** Small closed vocabularies; `variant-match`'s run-time
-refusal is the guarantee; the lint is documented in tutorial ch. 27.
+refusal is the guarantee. The game runs with the lint on: `tests/conftest.py`
+sets `SHS_LINT=strict` for the suites, both CI jobs set it, and
+`tests/test_scheme.py::test_partial_variant_match_raises_at_load` pins that a
+partial match with no `else` is a red load. The complete matchers carry no
+`else` (`mode-tag-of`, the screen, phase and side dispatches), so a missing
+case there is a load error; tutorial ch. 27 documents the split.
 
 **Warning sign.** A new variant case that no test notices; an `else` arm
-returning `#f` where the code meant "all other cases".
+returning `#f` where the code meant "all other cases"; a complete matcher
+growing an `else` "for safety".
 
 ## C. The dialect's edges
 
@@ -225,13 +232,15 @@ with no row in ch. 25.
 
 **What could go wrong.** The retired-identifier list in
 `tests/test_tutorial_snippets.py` is manual (a new rename needs a new entry);
-the export-usage scan was an ad-hoc script, not a committed test; the purity
-fence is a text scan for host primitive names, which a clever alias could
-evade.
+the purity fence is a text scan for host primitive names, which a clever alias
+could evade; the export-usage scan is a token scan, so a local variable that
+shares an export's name could mask a dead export.
 
 **What mitigates it.** The snippet parser catches any Scheme block that stops
-parsing; the fence tests catch the common cases; the export scan is quick to
-re-run.
+parsing; the fence tests catch the common cases; `tests/test_export_scan.py`
+checks every library's `(export ...)` list against every other Scheme file and
+the tests (19 libraries, 0 unused when it landed), so "0 unused exports" is a
+checked claim, not a remembered one.
 
 **Warning sign.** A rename that leaves an old name in prose or in a doc; an
 export that nothing uses; a host name reached through an alias.
@@ -255,19 +264,15 @@ tutorial.
 
 ## What I would do first
 
-Ordered by cost-to-close against impact. None of these is large.
+Ordered by cost-to-close against impact. None of these is large. (Two earlier
+entries are done: the pin — R-02 — and the export scan — R-11.)
 
-1. **Pin shslisp in `requirements.txt`** — `@v0.3.3` (or a commit hash) instead
-   of the branch head, and make the README's "pinned to one commit" true again.
-   *(R-02 — one line.)*
-2. **Commit the export-usage scan** as a test (or a `tools/` script) so the
-   "0 unused exports" claim is checked, not remembered. *(R-11.)*
-3. **Write the macro rule down in `CONTRIBUTING.md`**: a new `define-*` needs a
+1. **Write the macro rule down in `CONTRIBUTING.md`**: a new `define-*` needs a
    reason a function cannot serve, a decision record, and a ch-26-style
    explanation. *(R-05.)*
-4. **Keep ch. 25's quirks table current** — a new interpreter quirk gets a row
+2. **Keep ch. 25's quirks table current** — a new interpreter quirk gets a row
    and a decision record. *(R-03, R-10.)*
-5. **When a rename touches dialect-facing names, add them to the
+3. **When a rename touches dialect-facing names, add them to the
    retired-identifier list** in the snippet test. *(R-11.)*
 
 ## What is not a risk here

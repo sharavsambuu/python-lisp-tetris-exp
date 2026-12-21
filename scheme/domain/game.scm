@@ -269,9 +269,18 @@
                      (>= level 1) (<= level 999))
           (raise (list "starting level expects an exact integer between 1 and 999"
                        level)))
-        (let ((board (if (cheese-config? config)
-                         (cheese-board seed (config-cheese-rows config))
-                         (make-board))))
+        ;; The level is a pure function of the line count (scoring's
+        ;; `level-for`), so the override has to live in the recipe too: a
+        ;; `level:` that only set the field was discarded by the first clear,
+        ;; which recomputes the level from `(config-starting-level config)`.
+        (let* ((config (if start-level
+                           (config-from mode-name
+                                        (append options
+                                                (list (list 'starting-level start-level))))
+                           config))
+               (board (if (cheese-config? config)
+                          (cheese-board seed (config-cheese-rows config))
+                          (make-board))))
           (define-values (queue seed*) (make-bag-into seed))
           (make-game (title)
                      board

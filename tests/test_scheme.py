@@ -59,11 +59,15 @@ def test_pure_domain():
 def test_property_checks():
     """The properties: SRFI 252 `test-property` over SRFI 194 generators.
 
-    A property runs on a hundred generated inputs (a seeded source, so a red
-    run replays) and the SRFI 64 runner counts the verdicts: the heights form
-    of the landing probe agrees with the scan form, a command never mutates
-    the value it was handed, the bag deals a permutation every seven draws,
-    and the pressure probe stays in its documented range.
+    A property runs on generated inputs (a seeded source, so a red run
+    replays) and the SRFI 64 runner counts the verdicts: the heights form of
+    the landing probe agrees with the scan form, a command never mutates the
+    value it was handed, the bag deals a permutation every seven draws, the
+    pressure probe stays in its documented range — and the game value's
+    invariant (`game-invariant?`) holds after every step of a random command
+    run, with the laws the comments state (the bank conserves time, garbage
+    rides the world up, the duel's exchange lands the net on its loser, a
+    decided duel stays decided).
     """
     _load("property-tests.scm", extra_paths=[TESTS])
 

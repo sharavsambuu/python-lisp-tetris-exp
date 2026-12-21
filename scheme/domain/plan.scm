@@ -210,11 +210,14 @@
     ;; the roof term prices the tallest column when the weights carry a
     ;; sixth dial.
     ;;
-    ;; Contracted: the piece's cells must sit on the profile's columns, and
-    ;; the answer is a number — the search compares scores directly.
+    ;; Contracted: the piece's cells must sit on the profile's columns, the
+    ;; landing row must be an integer below the well's floor — above the
+    ;; ceiling is legal (garbage lifts a piece there, and the heights math
+    ;; still reads it) — and the answer is a number: the search compares
+    ;; scores directly.
     (define/contract (placement-score weights heights cells x ly rows)
       (requires (and (exact-integer? x) (>= x 0) (< x (vector-length heights)))
-                (and (exact-integer? ly))
+                (and (exact-integer? ly) (< ly rows))
                 (and (exact-integer? rows) (> rows 0))
                 (every (lambda (cell)
                          (and (>= (+ x (car cell)) 0)

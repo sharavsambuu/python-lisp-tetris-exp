@@ -165,7 +165,9 @@
     ;; The contracted core of the probe. `x` is the piece's box origin, so a
     ;; cell's column is `x + dx` (a vertical I at the left wall sits at
     ;; x = -2 with its cells in column 0) — the contract names the
-    ;; columns, not the origin. The answer is a row below `rows`, or #f.
+    ;; columns, not the origin. The answer is a row at or below `y` and below
+    ;; `rows`, or #f — a landing ABOVE the piece is the cavity bug the scan
+    ;; form refuses, so the clause names it.
     (define/contract (landing-row/from-heights* shape x y heights rows)
       (requires (and (exact-integer? x))
                 (exact-integer? y)
@@ -174,7 +176,7 @@
                          (and (>= (+ x (car cell)) 0)
                               (< (+ x (car cell)) (vector-length heights))))
                        shape))
-      (ensures r (or (not r) (and (exact-integer? r) (< r rows))))
+      (ensures r (or (not r) (and (exact-integer? r) (>= r y) (< r rows))))
       (let loop ((cells shape) (best #f))
         (if (null? cells)
             (if (and best (>= best y)) best #f)

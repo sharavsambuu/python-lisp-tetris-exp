@@ -180,6 +180,25 @@
 (check (game-score (game-with g score: 100)) 100)
 (check (game-level (game-with g score: 100)) 2)
 
+;; The `level:` override lives in the recipe: the level is a pure function of
+;; the line count over the config's starting level, so a field-only override
+;; was discarded by the first clear (level 5 -> 1 on one line).
+(check (config-starting-level (game-config g)) 2)
+(let* ((started (started-game seed: 7 level: 5))
+       (board (let loop ((bd (make-board)) (x 0))
+                (if (>= x matrix-width)
+                    bd
+                    (loop (if (or (= x 3) (= x 4))
+                              bd
+                              (board-place bd 'i (list (cons x (- matrix-height 1)))))
+                          (+ x 1)))))
+       (ready (game-with started board: board
+                         active-piece: (make-piece 'o 3 (- matrix-height 2) 0)))
+       (after (ok-value (apply-command ready (hard-drop)))))
+  (check (game-lines after) 1)
+  (check (game-level after) 5)
+  (check (game-level after) (level-for (game-lines after) 5)))
+
 ;; started-game is already falling, and says so in the journal.
 (define gf (started-game seed: 5))
 (assert "started-game is playing" (playing? gf))
@@ -1184,8 +1203,9 @@
 ;; --------------------------------------------------------------------- ;;
 
 ;; The macro is loaded at top level above; the library-side contracts ride on
-;; board-place, pressure, placement-score and landing-row/from-heights (the
-;; calls throughout this suite already exercise the passing half).
+;; board-place, pressure, placement-score, landing-row/from-heights, bag-peek,
+;; receive-garbage, director-pace and leash-throttle (the calls throughout
+;; this suite already exercise the passing half).
 
 ;; Run `thunk`; answer (name clause) when it raises a contract violation, #f
 ;; when it returns or raises something else.
@@ -1214,6 +1234,28 @@
                                     (make-vector matrix-width 0)
                                     (piece-cells 'o 0) 9 0 20)))
        '(placement-score requires))
+;; The landing row must be an integer below the floor — `ly` past it is a
+;; caller bug the clause names.
+(check (contract-failure
+        (lambda () (placement-score (weights 1 1 1 1 1)
+                                    (make-vector matrix-width 0)
+                                    (piece-cells 'o 0) 9 25 20)))
+       '(placement-score requires))
+;; Above the ceiling is legal: garbage lifts a piece there and its landing
+;; row goes negative — the heights math still reads it (the self-play duel
+;; found the first draft of the clause refusing this).
+(check (contract-failure
+        (lambda () (placement-score (weights 1 1 1 1 1)
+                                    (make-vector matrix-width 0)
+                                    (piece-cells 'o 0) 0 -1 20)))
+       #f)
+;; bag-peek: n is a nonnegative exact count.
+(check (contract-failure (lambda () (bag-peek (make-bag 1) -1)))
+       '(bag-peek requires))
+;; receive-garbage: rows is a nonnegative exact count — a caller typo, not a
+;; refusal, so the contract names it where the raw `error` used to.
+(check (contract-failure (lambda () (receive-garbage (started-game seed: 1) -1)))
+       '(receive-garbage requires))
 
 ;; The contracted probe still answers the same rows (the contract is a
 ;; check, not a change of behaviour).

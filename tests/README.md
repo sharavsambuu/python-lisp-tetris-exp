@@ -59,7 +59,7 @@ nothing releases it — a physical keyboard sends KEYUP. The flood of stale
 | suite | runs against | asserts on | failure style |
 |---|---|---|---|
 | `domain-tests.scm` | nothing — pure calls | values and invariants | raises on first failure |
-| `property-tests.scm` | a seeded random source — SRFI 194 generators | four properties × 100 runs (SRFI 252 / 64) | runner fail count raises |
+| `property-tests.scm` | a seeded random source — SRFI 194 generators | thirteen properties (25–100 runs each; SRFI 252 / 64), incl. the game-invariant fuzz | runner fail count raises |
 | `self-play-tests.scm` | nothing — the planner drives both sides | duel outcomes, style totals | raises on first failure |
 | `gameplay-tests.scm` | the real conductor loop + fake host | match state, phases, sfx log | kit: collected, reported |
 | `ui-tests.scm` | screens + fake host | which texts painted where, fit in the window | kit: collected, reported |

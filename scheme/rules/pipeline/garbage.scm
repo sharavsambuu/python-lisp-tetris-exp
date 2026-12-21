@@ -23,24 +23,26 @@
     ;; free. The only consequence garbage can ever trigger is the ordinary
     ;; one: the next spawn that does not fit is the over phase — one
     ;; game-over path for every death.
-    (define (receive-garbage state rows)
-      (cond ((not (and (exact? rows) (integer? rows) (>= rows 0)))
-             (error "receive-garbage: rows must be a nonnegative exact integer" rows))
-            ((= rows 0)
-             (ok state))
-            (else
-             (let* ((holes (garbage-holes (bag-seed (game-bag state)) rows))
-                    (board (board-raise (game-board state) holes))
-                    (piece (game-active-piece state))
-                    (active
-                     (if piece
-                         (make-piece (piece-kind piece) (piece-x piece)
-                                     (- (piece-y piece) rows) (piece-rot piece))
-                         #f))
-                    (bag (bag-advance (game-bag state) rows)))
-               (ok (with-event
-                    (game-with state board: board active-piece: active bag: bag)
-                    (garbage rows)))))))
+    ;;
+    ;; Contracted: `rows` is a nonnegative exact count — a caller typo, not
+    ;; a domain refusal — and the answer is always ok: garbage never refuses.
+    (define/contract (receive-garbage state rows)
+      (requires (and (exact? rows) (integer? rows) (>= rows 0)))
+      (ensures r (result-ok? r))
+      (if (= rows 0)
+          (ok state)
+          (let* ((holes (garbage-holes (bag-seed (game-bag state)) rows))
+                 (board (board-raise (game-board state) holes))
+                 (piece (game-active-piece state))
+                 (active
+                  (if piece
+                      (make-piece (piece-kind piece) (piece-x piece)
+                                  (- (piece-y piece) rows) (piece-rot piece))
+                      #f))
+                 (bag (bag-advance (game-bag state) rows)))
+            (ok (with-event
+                 (game-with state board: board active-piece: active bag: bag)
+                 (garbage rows))))))
 
     ;; The hole column of each of `rows` garbage rows: one Lehmer step per
     ;; row off the match's own bag stream, so the holes are drawn from the

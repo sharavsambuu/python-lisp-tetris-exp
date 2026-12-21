@@ -13,6 +13,7 @@
   (import (scheme base)
           (rename (srfi 1) (map srfi-1:map) (for-each srfi-1:for-each))
           (srfi 158)
+          (tetris contract)
           (tetris geometry))
   (export make-bag
           make-bag-with
@@ -23,6 +24,9 @@
           bag-generator
           bag-advance
           next-seed)
+
+  ;; The `define/contract` macro, in this library's own scope.
+  (include "../core/contract/macro.scm")
 
   (begin
     (define modulus 2147483647)          ; 2^31 - 1, a Lehmer-friendly prime
@@ -89,7 +93,13 @@
               (values piece (cons rest* seed*))))))
 
     ;; The next n piece names, without consuming them. A peek into the future.
-    (define (bag-peek bag n)
+    ;;
+    ;; Contracted: `n` is a nonnegative exact count (the view reads three, a
+    ;; test reads a bag's worth) and the answer is no longer than asked — the
+    ;; one thing the type cannot say.
+    (define/contract (bag-peek bag n)
+      (requires (and (exact-integer? n) (>= n 0)))
+      (ensures r (<= (length r) n))
       (take (car bag) n))
 
     ;; The queue as a generator: deals the future without consuming it

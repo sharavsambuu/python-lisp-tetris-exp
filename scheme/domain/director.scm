@@ -15,7 +15,7 @@
 ;;; not fear. The multiplier is `paced-interval`'s input (tetris gravity).
 
 (define-library (tetris director)
-  (import (scheme base) (srfi 89))
+  (import (scheme base) (srfi 89) (tetris contract))
   (export make-director
           director-low-pace
           director-high-pace
@@ -28,6 +28,9 @@
           closeness
           leash-throttle
           leash-pace)
+
+  ;; The `define/contract` macro, in this library's own scope.
+  (include "../core/contract/macro.scm")
 
   (begin
     ;; The knobs as a record: the accessors are O(1) field reads (they used
@@ -69,7 +72,14 @@
     ;; moves the pace, clamped. Note the sign: pressure BELOW the target
     ;; is a player with room to spare, so the pace drops below 1 and the
     ;; well falls faster; pressure ABOVE it buys relief.
-    (define (director-pace director pressure)
+    ;;
+    ;; Contracted: the pace holds at 1 or stays inside the knob range — the
+    ;; director may bend the curve, never leave the player's hands.
+    (define/contract (director-pace director pressure)
+      (requires)
+      (ensures r (or (= r 1)
+                     (and (<= (director-low-pace director) r)
+                          (<= r (director-high-pace director)))))
       (let* ((error (- (director-target director) pressure))
              (excess (- (abs error) (director-band director))))
         (if (<= excess 0)
@@ -155,7 +165,14 @@
     ;; leash's range. The error is normalized by the usable span (the
     ;; distance from the band edge to the blowout) so the gain means
     ;; the same thing at any band width.
-    (define (leash-throttle leash gap)
+    ;;
+    ;; Contracted: the throttle holds at 1 or stays inside the leash's
+    ;; range — the actuator bends the AI's budget, never beyond its knobs.
+    (define/contract (leash-throttle leash gap)
+      (requires)
+      (ensures r (or (= r 1)
+                     (and (<= (leash-low-throttle leash) r)
+                          (<= r (leash-high-throttle leash)))))
       (let ((closeness-value (closeness leash gap)) (band (leash-band leash)))
         (if (<= closeness-value band)
             1

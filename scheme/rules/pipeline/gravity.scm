@@ -122,10 +122,20 @@
            (spawn-into (with-event fresh (restarted)) name bag*)))))
 
     ;; Where the piece would land if it were at column `x` in rotation `rot`
-    ;; — the AI's pure probe. `#f` when that placement does not even fit at
-    ;; the piece's current height (a rotation into a wall), which is how the
-    ;; planner tells an impossible placement from a bad one.
-    (define (landing-row-at state x rot)
+    ;; — the AI's pure probe, and the definition the heights form is checked
+    ;; against. `#f` when that placement does not even fit at the piece's
+    ;; current height (a rotation into a wall), which is how the planner
+    ;; tells an impossible placement from a bad one.
+    ;;
+    ;; Contracted: the answer is a row at or below the piece's current row and
+    ;; above the floor — the same law the fast form's `ensures` names, so the
+    ;; definition and its O(cells) twin carry one clause.
+    (define/contract (landing-row-at state x rot)
+      (requires)
+      (ensures r (or (not r)
+                     (and (exact-integer? r)
+                          (>= r (piece-y (game-active-piece state)))
+                          (< r matrix-height))))
       (let ((piece (game-active-piece state)))
         (if (not piece)
             #f

@@ -167,8 +167,47 @@
             (level-for (game-lines game) (config-starting-level (game-config game))))
          (and (exact-integer? (game-score game)) (>= (game-score game) 0))
          (and (exact-integer? (game-lines game)) (>= (game-lines game) 0))
-         ;; the hold slot is empty or holds a piece name
-         (or (not (game-hold game)) (memq (game-hold game) piece-names)))))
+         ;; the hold slot is empty or holds a piece name — and a spent hold
+         ;; (available? false) still holds the piece it parked
+         (or (not (game-hold game)) (memq (game-hold game) piece-names))
+         (or (game-hold-available? game) (game-hold game))
+         ;; the lock delay and its reset budget stay inside their rules
+         (and (exact-integer? (game-lock-ms game))
+              (>= (game-lock-ms game) 0)
+              (< (game-lock-ms game) lock-delay-ms))
+         (and (exact-integer? (game-lock-resets game))
+              (>= (game-lock-resets game) 0)
+              (<= (game-lock-resets game) max-lock-resets))
+         ;; the clock, the bank and the chain counters are counted things
+         (and (exact-integer? (game-elapsed-ms game)) (>= (game-elapsed-ms game) 0))
+         (and (exact-integer? (game-gravity-bank game)) (>= (game-gravity-bank game) 0))
+         (and (exact-integer? (game-combo game)) (>= (game-combo game) 0))
+         (or (eq? (game-back-to-back? game) #t) (eq? (game-back-to-back? game) #f))
+         (and (real? (game-pace-multiplier game)) (> (game-pace-multiplier game) 0)))))
+
+;; Structural equality of two game values. shslisp's `equal?` on records is
+;; identity, so the fields are read one by one; the fields that carry the
+;; same object through an update (board, piece, bag, config) are `eq?` and
+;; the variants compare structurally.
+(define (same-game? a b)
+  (and (equal? (game-phase a) (game-phase b))
+       (eq? (game-board a) (game-board b))
+       (eq? (game-active-piece a) (game-active-piece b))
+       (eq? (game-hold a) (game-hold b))
+       (eq? (game-hold-available? a) (game-hold-available? b))
+       (eq? (game-bag a) (game-bag b))
+       (= (game-score a) (game-score b))
+       (= (game-lines a) (game-lines b))
+       (= (game-level a) (game-level b))
+       (= (game-gravity-bank a) (game-gravity-bank b))
+       (eq? (game-config a) (game-config b))
+       (= (game-combo a) (game-combo b))
+       (eq? (game-back-to-back? a) (game-back-to-back? b))
+       (= (game-elapsed-ms a) (game-elapsed-ms b))
+       (= (game-pace-multiplier a) (game-pace-multiplier b))
+       (= (game-lock-ms a) (game-lock-ms b))
+       (= (game-lock-resets a) (game-lock-resets b))
+       (equal? (game-journal a) (game-journal b))))
 
 ;; The vocabulary a burst of commands draws from.
 (define command-vocabulary
@@ -184,23 +223,27 @@
         (reverse acc)
         (loop (+ i 1) (cons (random-command) acc)))))
 
-;; The invariant is preserved by every command: a seeded game, a random run of
-;; commands, the state well-formed after each step (a refusal leaves the state
-;; alone). This is the property the example tests cannot write — it says
-;; *every reachable state* is well-formed, not one outcome of one key. Thirty
-;; steps is the fuzz's budget: a command costs milliseconds of interpreted
-;; board work, so the run count is the cheap lever.
-(define (commands-preserve-the-invariant)
-  (let ((game (started-game seed: (random-integer 100000))))
+;; The invariant is preserved by every step of play: a seeded game, a random
+;; run of commands and clock steps, the state well-formed after each (a
+;; refusal leaves the state alone; a clock step is `step-time` with a random
+;; dt, so gravity, lock delay, lock/spawn, survival garbage and victory are
+;; exercised too — the command paths alone never reach them). This is the
+;; property the example tests cannot write — it says *every reachable state*
+;; is well-formed, not one outcome of one key. Thirty steps is the fuzz's
+;; budget: a step costs milliseconds of interpreted board work, so the run
+;; count is the cheap lever.
+(define (play-preserves-the-invariant)
+  (let* ((mode (if (= 0 (random-integer 4)) 'survival 'marathon))
+         (game (started-game seed: (random-integer 100000) mode: mode)))
     (let loop ((i 0) (g game))
       (if (>= i 30)
           #t
-          (let ((result (apply-command g (random-command))))
-            (if (result-err? result)
-                (loop (+ i 1) g)
-                (let ((next (result-unwrap result)))
-                  (and (game-invariant? next)
-                       (loop (+ i 1) next)))))))))
+          (let ((next (if (= 0 (random-integer 3))
+                          (result-unwrap (step-time g (+ 1 (random-integer 400))))
+                          (let ((result (apply-command g (random-command))))
+                            (if (result-err? result) g (result-unwrap result))))))
+            (and (game-invariant? next)
+                 (loop (+ i 1) next)))))))
 
 ;; A burst of commands never refuses: the fold keeps the last good state and
 ;; goes on — a wall does not cancel the rest of the frame's input.
@@ -375,33 +418,17 @@
 
 ;; -- the journal: a paper trail, never a rewrite ----------------------------- ;;
 
-;; The journal's laws: draining empties it and nothing else — every other
-;; field is the value it was (records compare by identity, so the shared ones
-;; are still the same objects); and a command's journal either extends the old
-;; trail (the old facts are still the newest-first tail) or starts a fresh one
-;; at `(restarted)`.
+;; The journal's laws: draining empties it and nothing else — putting the
+;; journal back answers the same game (`same-game?`); and a command's journal
+;; either extends the old trail (the old facts are still the newest-first
+;; tail) or starts a fresh one at `(restarted)`.
 (define (journal-laws)
   (let* ((game (started-game seed: (random-integer 100000)))
          (old (game-journal game))
          (drained (journal-drained game))
          (result (apply-command game (random-command))))
     (and (null? (game-journal drained))
-         (eq? (game-board drained) (game-board game))
-         (eq? (game-active-piece drained) (game-active-piece game))
-         (eq? (game-bag drained) (game-bag game))
-         (eq? (game-hold drained) (game-hold game))
-         (eq? (game-hold-available? drained) (game-hold-available? game))
-         (equal? (game-phase drained) (game-phase game))
-         (eq? (game-back-to-back? drained) (game-back-to-back? game))
-         (= (game-score drained) (game-score game))
-         (= (game-lines drained) (game-lines game))
-         (= (game-level drained) (game-level game))
-         (= (game-elapsed-ms drained) (game-elapsed-ms game))
-         (= (game-gravity-bank drained) (game-gravity-bank game))
-         (= (game-pace-multiplier drained) (game-pace-multiplier game))
-         (= (game-combo drained) (game-combo game))
-         (= (game-lock-ms drained) (game-lock-ms game))
-         (= (game-lock-resets drained) (game-lock-resets game))
+         (same-game? (game-with drained journal: old) game)
          ;; the paper trail
          (if (result-err? result)
              #t
@@ -423,9 +450,9 @@
    (test-property bag-permutation '() 100)
    (test-property pressure-in-range '() 100)
    ;; the invariant of the game value, and the laws the comments state. The
-   ;; command fuzz is the one expensive run (thirty commands of interpreted
-   ;; board work each), so it takes fewer generated runs; the rest are cheap.
-   (test-property commands-preserve-the-invariant '() 25)
+   ;; play fuzz is the one expensive run (thirty steps of interpreted board
+   ;; work each), so it takes fewer generated runs; the rest are cheap.
+   (test-property play-preserves-the-invariant '() 25)
    (test-property bursts-never-refuse '() 50)
    (test-property gravity-bank-laws '() 100)
    (test-property garbage-delivery-invariant '() 50)

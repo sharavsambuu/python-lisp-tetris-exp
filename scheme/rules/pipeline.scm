@@ -18,7 +18,7 @@
 ;;; Public names: apply-command, apply-commands, step-time, drop-distance,
 ;;; landing-row-at, landing-row-for/from-heights, landing-row/from-heights,
 ;;; shape-fits-at?, ghost-cells, ghost-cells/from-heights, active-cells,
-;;; receive-garbage.
+;;; receive-garbage, lock-delay-ms, max-lock-resets.
 ;;;
 ;;; Invariants: every command is a railway arrow and a refusal is data (the
 ;;; closed `refusal` variant); one lock path, one spawn path, one game-over
@@ -46,7 +46,9 @@
           ghost-cells
           ghost-cells/from-heights
           active-cells
-          receive-garbage)
+          receive-garbage
+          lock-delay-ms
+          max-lock-resets)
 
   ;; The body, split by concern: textual inclusion keeps one scope and one
   ;; namespace (the refusal variant, the arrows, the landing probes).

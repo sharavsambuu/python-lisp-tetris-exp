@@ -176,7 +176,7 @@ well) and the canonical words for values (`row`, `piece`, `landing-row`,
   - **SRFI 145** — `assume`, the assertion that compiles out unless
     `SHS_DEBUG` is set; preloaded by the DSL profile.
   - **SRFI 194 + 252** — the property suite: random data generators and
-    `test-property` over a hundred generated inputs per rule.
+    `test-property` over generated inputs per rule (25–100 runs each).
 - **Host seam tooling (`shslisp 0.3.0`).** `host.pygame_host:install` plugs
   into `python -m shslisp --plugin host.pygame_host:install` for headless
   REPLs and scripts; `main()` prints multi-frame Scheme tracebacks via
@@ -202,8 +202,9 @@ well) and the canonical words for values (`row`, `piece`, `landing-row`,
   player's hands. `--director` (or `d` in a match) turns it on; seeded
   headless runs pace it against the same disturbances with and without it.
 - **Contracts (the guardrail).** `(tetris contract)` is a `requires` /
-  `ensures` macro for the pure core — `define/contract` on `board-place`,
-  `pressure`, `placement-score` and the landing probe — with a
+  `ensures` macro for the pure core — `define/contract` on the boundary
+  functions (`board-place`, `pressure`, `placement-score`, the landing probe,
+  `bag-peek`, `receive-garbage`, `director-pace`, `leash-throttle`) — with a
   `contracts-enabled?` switch the suites keep on and a measured run can turn
   off. A violation raises a named condition carrying the function, the
   clause, the expression and the values (the Rattle idea's dynamic half;
@@ -212,10 +213,11 @@ well) and the canonical words for values (`row`, `piece`, `landing-row`,
 - **The other two rungs (`shslisp 0.3.3`).** The opt-in `variant-match`
   exhaustiveness lint (`SHS_LINT=1` warns, `SHS_LINT=strict` raises for a
   partial match with no `else`), and the property suite
-  (`tests/scm/property-tests.scm`) — four rules over a hundred generated
-  inputs each with SRFI 194 + 252, on a seeded source. SRFI 145 `assume` is
-  preloaded by the DSL profile for the invariants a contract is too heavy
-  for.
+  (`tests/scm/property-tests.scm`) — thirteen properties with SRFI 194 + 252
+  on a seeded source: the four boundary laws, the game value's invariant
+  (`game-invariant?`, checked after every step of a random command run) and
+  the laws the comments state. SRFI 145 `assume` is preloaded by the DSL
+  profile for the invariants a contract is too heavy for.
 
 # Tests
 

@@ -15,7 +15,7 @@ comment in the code it governs.
 | [007](007-optional-features.md) | Optional features not adopted (SRFI 180 profile JSON, attract mode) | `conductor/`, `host/` |
 | [008](008-module-and-test-shape.md) | `include` parts, SRFI 64 test kit, generator-driven self-play | `presentation/`, `rules/`, `conductor/`, `tests/` |
 | [009](009-main-thread-frames.md) | Frames stay on the main thread — the SRFI 226 prompt became a raised sentinel | `conductor/arcade.scm`, `conductor/duel.scm`, `host/` |
-| [010](010-contracts.md) | Runtime contracts: `define/contract`, the switch, the four contracted pure functions | `core/contract.scm`, `core/contract/macro.scm`, `domain/`, `rules/` |
+| [010](010-contracts.md) | Runtime contracts: `define/contract`, the switch, the eight contracted boundary functions, the property suite's game invariant | `core/contract.scm`, `core/contract/macro.scm`, `domain/`, `rules/`, `tests/scm/property-tests.scm` |
 
 Open items deferred: the profile's JSON stays in Python (decision 007), and
 the attract-mode fiber stays optional (decision 007).

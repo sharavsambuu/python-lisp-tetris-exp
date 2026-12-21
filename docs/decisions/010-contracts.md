@@ -43,16 +43,20 @@ form include the snippet **in their own scope** — `(include
 loads it with `(load "core/contract/macro")`. The library keeps the runtime
 (the switch and the violation), which imports cleanly everywhere.
 
-**Where the contracts are attached.** Four boundary functions of the pure core,
-chosen for documented pre/postconditions and for being off the per-cell hot
-paths:
+**Where the contracts are attached.** Eight boundary functions of the pure
+core, chosen for documented pre/postconditions and for being off the per-cell
+hot paths:
 
 | Function | requires | ensures |
 |---|---|---|
 | `board-place` (`domain/board.scm`) | the name is a piece or `'g`; every cell's column is inside the well | the answer is a fresh board (`not eq?`) |
 | `pressure` (`domain/telemetry.scm`) | — | the documented range, 0 .. 1 |
-| `placement-score` (`domain/plan.scm`) | `x` a column of the profile, cells on the profile, `rows` positive | the answer is a number |
-| `landing-row/from-heights*` (`rules/pipeline/gravity.scm`) | every cell's column is inside the profile, `rows` positive | a row below `rows`, or `#f` |
+| `placement-score` (`domain/plan.scm`) | `x` a column of the profile, cells on the profile, `ly` an integer row below the floor (above the ceiling is legal — garbage lifts a piece there), `rows` positive | the answer is a number |
+| `landing-row/from-heights*` (`rules/pipeline/gravity.scm`) | every cell's column is inside the profile, `rows` positive | a row at or below `y` and below `rows`, or `#f` |
+| `bag-peek` (`domain/bag.scm`) | `n` an exact non-negative integer | a list no longer than `n` |
+| `receive-garbage` (`rules/pipeline/garbage.scm`) | `rows` a non-negative exact integer | the answer is `ok` — garbage never refuses |
+| `director-pace` (`domain/director.scm`) | — | 1 (in the band) or inside `[low-pace, high-pace]` |
+| `leash-throttle` (`domain/director.scm`) | — | 1 (in the band) or inside `[low-throttle, high-throttle]` |
 
 `landing-row/from-heights` keeps its `rows:` keyword door; the contracted core
 is the plain function behind it (`landing-row/from-heights*`), because
@@ -63,10 +67,20 @@ clause is checked, not guaranteed. The other rungs landed in `shslisp 0.3.3`:
 the `variant-match` exhaustiveness lint is opt-in (`SHS_LINT=1` warns,
 `SHS_LINT=strict` raises for a partial match with no `else` — it cannot be the
 default, because a plain list shaped like a tagged value is indistinguishable
-from one), SRFI 194 + 252 power `tests/scm/property-tests.scm` (four properties
-over generated inputs — probe parity, command purity, the bag's permutation,
-the pressure range), and SRFI 145 `assume` is preloaded by the DSL profile for
+from one), SRFI 194 + 252 power `tests/scm/property-tests.scm` (thirteen
+properties over generated inputs — the four boundary laws, probe parity,
+command purity, the bag's permutation, the pressure range, plus the invariant
+of the game value and the laws the comments state: the bank conserves time,
+garbage rides the world up, the duel's exchange lands the net, a decided duel
+stays decided), and SRFI 145 `assume` is preloaded by the DSL profile for
 the invariants a contract is too heavy for.
+
+**Limits of the form** (tutorial chapter 27 §27.8): `define/contract` binds one
+value, so the multi-value functions (`board-clear`, `bag-next`, `advance-bank`)
+are covered by properties instead; it wraps a `define`, not a `define*`; the
+`ensures` result name is the caller's and shadows a parameter of the same
+name; and `contracts-enabled?` is one global cell (shslisp's `make-parameter`
+is not fiber-local), so the switch is dynamic extent.
 
 **Alternatives considered.** SRFI 145 (`assume`) covers one check with no
 postcondition and no switch; `define/contract` was kept because it names the

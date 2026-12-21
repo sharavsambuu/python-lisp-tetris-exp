@@ -143,15 +143,19 @@ in ch. 26's style.
 **What could go wrong.** The typed-looking parts are the parts the curse's
 critics worry about most, and none of them is a proof: a `requires`/`ensures`
 clause can be wrong or switched off (`contracts-enabled?`), and it sits on
-four boundary functions — `board-place`, `pressure`, `placement-score`,
-`landing-row/from-heights*` — and nowhere in the per-cell hot paths; the
-property suite is 4 properties × 100 generated inputs on one seeded source,
+eight boundary functions — `board-place`, `pressure`, `placement-score`,
+`landing-row/from-heights*`, `bag-peek`, `receive-garbage`, `director-pace`,
+`leash-throttle` — and nowhere in the per-cell hot paths; the property suite
+is thirteen properties on one seeded source (25–100 generated runs each),
 which can miss a rare shape.
 
 **What mitigates it.** `tests/scm/domain-tests.scm` pins both directions of
-the switch; the seeded source means a red run replays; the parity sweep covers
-the fixed grid (all pieces × rotations × boards); decision 010 says plainly
-what a contract is not.
+the switch; the seeded source means a red run replays; `game-invariant?` in
+`tests/scm/property-tests.scm` checks the whole game value after every step of
+a random command run (the piece fits, the level is a function of the lines,
+the board is the well's shape, the journal is a paper trail); the parity
+sweep covers the fixed grid (all pieces × rotations × boards); decision 010
+says plainly what a contract is not.
 
 **Warning sign.** A new boundary function added with no contract; a property
 that has never failed on any seed; a contract added inside a per-cell loop.

@@ -34,7 +34,7 @@ is that half — the guardrail without the proof (`docs/decisions/010-contracts.
                      (and (>= (+ x (car cell)) 0)
                           (< (+ x (car cell)) (vector-length heights))))
                    shape))
-  (ensures r (or (not r) (and (exact-integer? r) (< r rows))))
+  (ensures r (or (not r) (and (exact-integer? r) (>= r y) (< r rows))))
   ...)
 ```
 
@@ -102,8 +102,12 @@ for the test's own contract and for a library's.
 |---|---|---|
 | `board-place` (`domain/board.scm`) | the name is a piece or `'g`; every cell's column is inside the well | the answer is a fresh board (`not eq?`) |
 | `pressure` (`domain/telemetry.scm`) | — | the documented range, 0 … 1 |
-| `placement-score` (`domain/plan.scm`) | `x` a column of the profile, the cells on the profile, `rows` positive | the answer is a number |
-| `landing-row/from-heights*` (`rules/pipeline/gravity.scm`) | every cell's column is inside the profile, `rows` positive | a row below `rows`, or `#f` |
+| `placement-score` (`domain/plan.scm`) | `x` a column of the profile, the cells on the profile, `ly` an integer row below the floor (above the ceiling is legal — garbage lifts a piece there), `rows` positive | the answer is a number |
+| `landing-row/from-heights*` (`rules/pipeline/gravity.scm`) | every cell's column is inside the profile, `rows` positive | a row at or below `y` and below `rows`, or `#f` |
+| `bag-peek` (`domain/bag.scm`) | `n` an exact non-negative integer | a list no longer than `n` |
+| `receive-garbage` (`rules/pipeline/garbage.scm`) | `rows` a non-negative exact integer | the answer is `ok` — garbage never refuses |
+| `director-pace` (`domain/director.scm`) | — | 1 (in the band) or inside `[low-pace, high-pace]` |
+| `leash-throttle` (`domain/director.scm`) | — | 1 (in the band) or inside `[low-throttle, high-throttle]` |
 
 The landing probe keeps its `rows:` keyword door (`landing-row/from-heights`);
 the contracted core is the plain function behind it, because `define/contract`
@@ -129,22 +133,53 @@ interpreter and in the test suite:
   over a declared union omits a tag; `SHS_LINT=strict` raises for a partial
   match with no `else`. It is opt-in, and the run-time refusal stays the
   guarantee.
-- **The property suite.** `tests/scm/property-tests.scm` runs four properties
-  with SRFI 252 (`test-property`) over SRFI 194's generators — the heights-form
-  landing probe agrees with the scan form, a command never mutates the game it
-  was handed, the bag deals a permutation every seven draws, `pressure` stays
-  in 0 … 1 — on a seeded random source, so a red run replays. It is wired as
+- **The property suite.** `tests/scm/property-tests.scm` runs thirteen
+  properties with SRFI 252 (`test-property`) over SRFI 194's generators — the
+  first four are the boundary laws (the heights-form landing probe agrees
+  with the scan form, a command never mutates the game it was handed, the bag
+  deals a permutation every seven draws, `pressure` stays in 0 … 1); the rest
+  are the invariant of the game value itself (`game-invariant?` — a live
+  piece fits on free cells, the level is a function of the lines, the board is
+  the well's shape, the journal is a paper trail) checked after every step of
+  a random command run, and the laws the comments state: the bank conserves
+  time, garbage rides the world up without refusing, the duel's exchange
+  lands the net on its loser, a decided duel stays decided. On a seeded
+  random source, so a red run replays. It is wired as
   `test_scheme.py::test_property_checks`.
 - **`assume` (SRFI 145).** `shslisp 0.3.3` preloads it: the assertion that
   compiles out unless `SHS_DEBUG` is set. The game's contracts cover the
   boundaries, so `assume` has no call site here yet — it is the tool for an
   invariant inside a per-cell loop, where a contract is too expensive.
 
+## 27.8 Limits of the form
+
+Four limits the form has on purpose, and the way round each:
+
+- **One value.** `define/contract` wraps a single-value function: its `let`
+  binds the result, so the multi-value functions — `board-clear`, `bag-next`,
+  `advance-bank` — cannot carry a contract. Their postconditions ("no full
+  rows remain", "the queue is topped back up", "the remainder stays in
+  range") live in the property suite instead; a second `ensures` clause for
+  multiple values would grow the one macro the game's libraries add
+  (`docs/risks.md` R-05).
+- **`define`, not `define*`.** The keyword-taking constructors keep their
+  plain core contracted and their keyword door thin (`landing-row/from-heights`
+  over `landing-row/from-heights*`), rather than adding a second form.
+- **The result name is the caller's.** `(ensures r …)` names the result with
+  the identifier you write; a name that is also a parameter shadows the
+  parameter inside the clause — pick a fresh name.
+- **The switch is one global cell.** `contracts-enabled?` is a parameter, and
+  shslisp's `make-parameter` is a single global cell (chapter 25's quirks
+  table), so the switch is dynamic extent, not fiber-local: a `parameterize`
+  covers the forms it wraps on this thread — which is all the game does
+  (chapter 9's main-thread frames).
+
 ## Exercises
 
-1. Add a contract to `bag-peek` (`domain/bag.scm`): `n` is an exact non-negative
-   integer, and the answer is a list no longer than `n`. Does the `ensures`
-   cost anything the `take` did not already do?
+1. `bag-peek` (`domain/bag.scm`) now carries the contract this exercise used
+   to set: `n` an exact non-negative integer, the answer a list no longer than
+   `n`. Read it — does the `ensures` cost anything the `take` did not already
+   do?
 2. Measure the switch: run the same seeded 900-frame headless match with
    `contracts-enabled?` on and off and report the difference. Which of the four
    contracts would you drop first if the difference were real?

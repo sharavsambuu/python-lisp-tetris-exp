@@ -28,6 +28,16 @@ first table.
 | shelf | one named list in the saved profile document | `conductor/profile.scm` |
 | fence | the test that keeps pure libraries host-free | `tests/test_scheme.py` |
 
+## Guardrail words
+
+| Word | Means | Where it lives |
+|---|---|---|
+| contract | a `requires` / `ensures` pair attached to a function — checked at call and return, switchable off | `core/contract.scm`, `core/contract/macro.scm`, `define/contract` |
+| violation | a raised named condition — `("contract violated" name clause expr values)` — a bug report, not a refusal | `contract-violation`, `core/contract.scm` |
+| invariant | a predicate that holds before *and* after every operation — what the contract exists to preserve; checked over values by the property suite | `game-invariant?`, `tests/scm/property-tests.scm` |
+| property | a universally quantified check over generated inputs (SRFI 252 over SRFI 194), seeded so a red run replays | `tests/scm/property-tests.scm` |
+| assume | SRFI 145's debug-only assertion, compiled out unless `SHS_DEBUG` is set — for an invariant inside a per-cell loop | `(srfi 145)` |
+
 ## Canonical words (use these in code)
 
 | Use | Not | Why |
